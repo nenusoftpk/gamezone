@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, dateStr, timeStr } from "@/lib/store";
+import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, isActiveMember, MEMBER_DISCOUNT, dateStr, timeStr } from "@/lib/store";
 import { Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
 import Receipt from "@/components/Receipt";
@@ -48,7 +48,7 @@ function Card({ s, now, db, onStart, onEnd, onTop, onMove, onEditCustomer }) {
       <div className="st-foot">
         {s.status !== "ok" ? null : !a ? <button className="btn primary full" onClick={() => onStart(s)}>Start session</button> : <>
           <button className="btn" onClick={() => pause(s.id)}><Icon n={a.pausedAt ? "play" : "pause"} size={15} />{a.pausedAt ? "Resume" : "Pause"}</button>
-          <button className="btn" onClick={() => onTop(c.id)}><Icon n="plus" size={15} />Top-up</button>
+          {isActiveMember(c, now) && <button className="btn" onClick={() => onTop(c.id)}><Icon n="plus" size={15} />Top-up</button>}
           {onEditCustomer && <button className="btn" onClick={() => onEditCustomer(s)}>Edit customer</button>}
           <button className="btn" onClick={() => onMove(s)}>Move</button>
           <button className="btn danger" onClick={() => onEnd(s)}>End</button>
@@ -74,7 +74,7 @@ export default function Board() {
   const live = db.stations.filter((s) => s.active).length, free = db.stations.filter((s) => !s.active && s.status === "ok").length;
   const list = db.stations.filter((s) => f === "all" || (f === "live" ? s.active : !s.active && s.status === "ok"));
   const sc = startFor && db.customers.find((c) => c.id === +form.c);
-  const sessionRates = startFor && stationRates(startFor);
+  const sessionRates = startFor && customerRates(startFor, sc, now);
   const canStart = !!sc;
   const freeSt = db.stations.filter((s) => !s.active && s.status === "ok");
   const openCustomerEdit = (station) => {
@@ -98,7 +98,7 @@ export default function Board() {
     <>
       <Banner title={`Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, ${db.user.name.split(" ")[0]}`} sub="Here is how the floor looks right now." stats={[["Playing", live], ["Available", free], ["Wallet balances held", money(db.customers.reduce((a, c) => a + c.balance, 0))]]} />
       <PageHead title="Live board" sub={`${live} playing · ${free} available · timers run on the server clock`}>
-        <button className="btn primary" onClick={() => setTop(db.customers[0].id)}><Icon n="plus" size={16} />Wallet top-up</button>
+        <button className="btn primary" disabled={!db.customers.some((customer) => isActiveMember(customer, now))} title="Only active members can top up" onClick={() => setTop(db.customers.find((customer) => isActiveMember(customer, now))?.id ?? null)}><Icon n="plus" size={16} />Wallet top-up</button>
       </PageHead>
       {canCheckOut && <section className="panel pad" style={{ marginBottom: 18 }}>
         <h3>Today's play & checkout</h3>
@@ -124,7 +124,7 @@ export default function Board() {
 
       {startFor && <Modal title={`Start session · ${startFor.name}`} onClose={() => setStartFor(null)}
         foot={<><button className="btn" onClick={() => setStartFor(null)}>Cancel</button><button className="btn primary" disabled={!canStart} onClick={() => { start(startFor.id, +form.c, form.g, +form.p, "wallet", form.rateUnit); setStartFor(null); say("Session started"); }}>Start session</button></>}>
-        <label>Customer<select value={form.c} onChange={(e) => setForm({ ...form, c: e.target.value })}>{db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} · {money(c.balance)}</option>)}</select></label>
+        <label>Customer<select value={form.c} onChange={(e) => setForm({ ...form, c: e.target.value })}>{db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} · {isActiveMember(c, now) ? "Member" : "Regular"} · {money(c.balance)}</option>)}</select></label>
         <label>Game<select value={form.g} onChange={(e) => {
           const game = db.gamesLibrary.find((entry) => entry.t === e.target.value);
           const options = playerOptions(game?.p);
@@ -136,6 +136,7 @@ export default function Board() {
           <option value="half_hour">30 minutes · {money(sessionRates.per30Minutes)}</option>
           <option value="hour">1 hour · {money(sessionRates.perHour)}</option>
         </select></label>
+        {isActiveMember(sc, now) && <div className="callout">Active member discount: {MEMBER_DISCOUNT * 100}% off all station rates.</div>}
         <div className="callout">Available wallet funds are deducted when the session ends. Any remaining bill can be paid at checkout.</div>
       </Modal>}
 

@@ -6,7 +6,10 @@ import { getDemoVideoSource, isSecureWebUrl } from "@/lib/resources";
 export const RATES = { Standard: 300, Peak: 360, "VIP room": 450 }; // Rs per hour
 export const GAMES = ["EA FC 26", "Tekken 8", "Spider-Man 2", "God of War Ragnarök", "UFC 5", "Gran Turismo 7", "It Takes Two", "Call of Duty"];
 export const MIN = 60000, DAY = 86400000;
+export const MEMBER_DISCOUNT = 0.1, MEMBERSHIP_DAYS = 30;
 export const money = (n) => "Rs " + Math.round(n).toLocaleString("en-PK");
+export const isActiveMember = (customer, now = Date.now()) =>
+  Number.isFinite(customer?.membershipExpiresAt) && customer.membershipExpiresAt > now;
 export const stationRates = (station) => {
   const perHour = station.ratePerHour ?? RATES[station.plan] ?? 0;
   return {
@@ -14,6 +17,11 @@ export const stationRates = (station) => {
     per30Minutes: station.ratePer30Minutes ?? perHour / 2,
     perHour,
   };
+};
+export const customerRates = (station, customer, now = Date.now()) => {
+  const rates = stationRates(station);
+  if (!isActiveMember(customer, now)) return rates;
+  return Object.fromEntries(Object.entries(rates).map(([unit, rate]) => [unit, Math.round(rate * (1 - MEMBER_DISCOUNT) * 100) / 100]));
 };
 const STAFF_ROLES = ["admin", "employee"];
 export const clock = (ms) => {
@@ -373,11 +381,19 @@ export function StoreProvider({ children }) {
       }
       up((d) => { d.user = null; return d; });
     },
-    topUp: (customerId, amount, method, ref, no) => up((d) => {
-      cust(d, customerId).balance += amount;
-      d.ledger.unshift({ id: "L" + Date.now(), no, t: Date.now(), customerId, type: "topup", amount, method, ref, by: who(d) });
-      log(d, "Top-up", `Added Rs ${amount.toLocaleString()} to ${cust(d, customerId).name} (${method})`); return d;
-    }),
+    topUp: (customerId, amount, method, ref, no) => {
+      const customer = db?.customers.find((entry) => entry.id === customerId);
+      if (!STAFF_ROLES.includes(db?.user?.role) || !isActiveMember(customer) || !Number.isFinite(amount) || amount <= 0
+        || !["Cash", "Easypaisa", "JazzCash", "Bank transfer"].includes(method)
+        || (method !== "Cash" && !ref?.trim())) return false;
+      up((d) => {
+        cust(d, customerId).balance += amount;
+        d.ledger.unshift({ id: "L" + Date.now(), no, t: Date.now(), customerId, type: "topup", amount, method, ref, by: who(d) });
+        log(d, "Top-up", `Added Rs ${amount.toLocaleString()} to ${cust(d, customerId).name} (${method})`);
+        return d;
+      });
+      return true;
+    },
     sellPackage: (customerId, pkg, method, no) => up((d) => {
       const credit = Math.round((pkg.min / 60) * RATES.Standard);
       cust(d, customerId).balance += credit;
@@ -385,6 +401,18 @@ export function StoreProvider({ children }) {
       log(d, "Package sale", `${pkg.n} sold to ${cust(d, customerId).name} for Rs ${pkg.price}`); return d;
     }),
     addCustomer: (name, phone) => up((d) => { d.customers.push({ id: Date.now(), name, phone: phone || "—", balance: 0 }); log(d, "New customer", name); return d; }),
+    renewMembership: (id) => {
+      const customer = db?.customers.find((entry) => entry.id === id);
+      if (db?.user?.role !== "admin" || !customer) return false;
+      up((d) => {
+        const entry = cust(d, id), now = Date.now();
+        const currentExpiry = Number.isFinite(entry.membershipExpiresAt) ? entry.membershipExpiresAt : now;
+        entry.membershipExpiresAt = Math.max(now, currentExpiry) + MEMBERSHIP_DAYS * DAY;
+        log(d, "Membership renewed", `${entry.name} · valid until ${new Date(entry.membershipExpiresAt).toLocaleDateString("en-GB")}`);
+        return d;
+      });
+      return true;
+    },
     updateCustomer: (id, name, phone) => {
       const customer = db?.customers.find((entry) => entry.id === id);
       if (db?.user?.role !== "admin" || !customer || !name?.trim()) return false;
@@ -538,7 +566,7 @@ export function StoreProvider({ children }) {
     start: (stationId, customerId, game, players, billingMode = "wallet", rateUnit = "minute") => up((d) => {
       const s = d.stations.find((x) => x.id === stationId);
       if (!s) return d;
-      const customer = cust(d, customerId), rates = stationRates(s);
+      const customer = cust(d, customerId), rates = customerRates(s, customer);
       if (s.active || s.status !== "ok" || !customer || !["wallet", "checkout"].includes(billingMode)
         || !["minute", "half_hour", "hour"].includes(rateUnit)) return d;
       s.active = { customerId, game, players, billingMode, rateUnit, by: who(d), rate: rates.perHour, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour, t0: Date.now(), pausedMs: 0, pausedAt: 0 };

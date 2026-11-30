@@ -2,24 +2,25 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useStore, money, dateStr, timeStr } from "@/lib/store";
+import { useStore, money, dateStr, timeStr, isActiveMember } from "@/lib/store";
 import { Avatar, Modal, Icon } from "@/components/ui";
 import TopUp from "@/components/TopUp";
 
 export default function Customer() {
-  const { id } = useParams(), { db, requestRefund, say } = useStore();
+  const { id } = useParams(), { db, requestRefund, renewMembership, say } = useStore();
   const [top, setTop] = useState(false), [rf, setRf] = useState(false), [amt, setAmt] = useState(""), [why, setWhy] = useState("");
   if (!db) return null;
   const c = db.customers.find((x) => x.id === +id);
   if (!c) return <><Link className="back" href="/customers">← Customers</Link><div className="panel pad">This customer was not found. Go back to the list and pick another.</div></>;
+  const member = isActiveMember(c), admin = db.user.role === "admin";
   const led = db.ledger.filter((l) => l.customerId === c.id), ses = db.sessions.filter((s) => s.customerId === c.id);
   const topped = led.filter((l) => l.type === "topup" || l.type === "package").reduce((a, l) => a + l.amount, 0), spent = ses.reduce((a, s) => a + s.amount, 0);
   const kind = { topup: ["Top-up", "live"], package: ["Package", "live"], refund: ["Refund", "low"], debit: ["Session", "paused"], session_payment: ["Session checkout", "live"], credit_payment: ["Loan repayment", "live"], cafe_order: ["Cafe order", "live"] };
   return (
     <>
       <Link className="back" href="/customers">← Customers</Link>
-      <header className="page-head"><div className="hdr"><Avatar name={c.name} /><div><h1>{c.name}</h1><p style={{ margin: 0, color: "var(--mu)" }}>{c.phone}</p></div></div>
-        <div className="head-actions"><button className="btn" onClick={() => setRf(true)}>Request refund</button><button className="btn primary" onClick={() => setTop(true)}><Icon n="plus" size={16} />Top-up</button></div></header>
+      <header className="page-head"><div className="hdr"><Avatar name={c.name} /><div><h1>{c.name}</h1><p style={{ margin: 0, color: "var(--mu)" }}>{c.phone} · {member ? `Member until ${dateStr(c.membershipExpiresAt)}` : c.membershipExpiresAt ? "Membership expired" : "Regular customer"}</p></div></div>
+        <div className="head-actions"><button className="btn" onClick={() => setRf(true)}>Request refund</button>{admin && <button className="btn" onClick={() => { if (renewMembership(c.id)) say(member ? "Membership renewed for 30 days" : "Membership activated for 30 days"); else say("Unable to update membership"); }}><Icon n="users" size={16} />{member ? "Renew membership" : "Activate membership"}</button>}{member && <button className="btn primary" onClick={() => setTop(true)}><Icon n="plus" size={16} />Top-up</button>}</div></header>
       <div className="kpis">
         <div className="kpi"><span>Wallet balance</span><b>{money(c.balance)}</b><small>Available now</small></div>
         <div className="kpi"><span>Total added</span><b>{money(topped)}</b><small>Top-ups and packages</small></div>
