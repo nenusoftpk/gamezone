@@ -26,38 +26,39 @@ export default function Login() {
       .catch((error) => { if (active) setDemoError(error.message || "Demo credentials are unavailable."); });
     return () => { active = false; };
   }, []);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!u.trim() || !p) return setErr("Enter your username and password.");
+  const submit = async (e, credentials = { username: u, password: p }) => {
+    e?.preventDefault();
+    const { username, password } = credentials;
+    if (!username.trim() || !password) return setErr("Enter your username and password.");
     setErr(""); setBusy(true);
     try {
       let acc;
-      if (u.trim().toLowerCase() === "superadmin") {
+      if (username.trim().toLowerCase() === "superadmin") {
         const response = await fetch("/api/auth/superadmin", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: u, password: p }),
+          body: JSON.stringify({ username, password }),
         });
         const result = await response.json();
         if (!response.ok) return setErr(result.error || "Superadmin sign in failed.");
         acc = result.account;
       } else {
         const isDemoEmployee = demoCredentials?.employee
-          && u.trim().toLowerCase() === demoCredentials.employee.username.toLowerCase()
-          && p === demoCredentials.employee.password;
+          && username.trim().toLowerCase() === demoCredentials.employee.username.toLowerCase()
+          && password === demoCredentials.employee.password;
         if (isDemoEmployee) {
           acc = db?.accounts.find((account) => account.role === "employee" && account.active
             && db.employees.some((employee) => employee.id === account.employeeId && employee.on));
           if (!acc) return setErr("No active employee account is available for demo sign-in.");
         } else {
-          const localAccount = authenticate(u, p);
+          const localAccount = authenticate(username, password);
           if (localAccount?.role === "employee") {
             acc = localAccount;
           } else {
             const response = await fetch("/api/auth/admin", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ username: u, password: p }),
+              body: JSON.stringify({ username, password }),
             });
             const result = await response.json();
             if (response.status === 404 && localAccount?.role === "admin") acc = localAccount;
@@ -73,6 +74,13 @@ export default function Login() {
     } finally {
       setBusy(false);
     }
+  };
+  const loginAsDemoAdmin = () => {
+    const admin = demoCredentials?.admin;
+    if (!admin) return;
+    setU(admin.username);
+    setP(admin.password);
+    void submit(null, admin);
   };
   return (
     <div className="login">
@@ -116,8 +124,8 @@ export default function Login() {
           <div className="demo">
             <span>Demo accounts. Tap one to fill the form:</span>
             <div className="chips">
-              {demoCredentials?.employee && <button type="button" className="chip" onClick={() => { setU(demoCredentials.employee.username); setP(demoCredentials.employee.password); setErr(""); }}>Employee</button>}
-              {demoCredentials?.admin && <button type="button" className="chip" onClick={() => { setU(demoCredentials.admin.username); setP(demoCredentials.admin.password); setErr(""); }}>Admin</button>}
+              {demoCredentials?.employee && <button type="button" className="chip" disabled={busy} onClick={() => { setU(demoCredentials.employee.username); setP(demoCredentials.employee.password); setErr(""); }}>Employee</button>}
+              {demoCredentials?.admin && <button type="button" className="chip" disabled={busy || !db} onClick={loginAsDemoAdmin}>{busy ? "Signing in…" : "Admin demo login"}</button>}
             </div>
             {demoError && <small className="callout warn" role="alert">{demoError}</small>}
             <small className="muted">Demo only: passwords are stored in this browser, not on a secure authentication server.</small>
