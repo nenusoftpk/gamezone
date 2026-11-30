@@ -63,7 +63,7 @@ export async function POST(request) {
       if (bootstrap) {
         if (!bootstrap.password || bootstrap.password.length < 12) {
           return NextResponse.json(
-            { error: `Set ${bootstrap.passwordVariable} to at least 12 characters in .env.local, then restart the app.` },
+            { error: `For first-time sign-in, set ${bootstrap.passwordVariable} to at least 12 characters in the server environment, then restart or redeploy the app.` },
             { status: 503 },
           );
         }
