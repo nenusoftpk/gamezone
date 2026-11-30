@@ -24,8 +24,8 @@ export async function PATCH(request) {
   } catch {
     return NextResponse.json({ error: "Enter valid password details." }, { status: 400 });
   }
-  if (typeof passwords?.current !== "string" || typeof passwords?.next !== "string" || passwords.next.length < 12) {
-    return NextResponse.json({ error: "New password must be at least 12 characters." }, { status: 400 });
+  if (typeof passwords?.current !== "string" || typeof passwords?.next !== "string" || passwords.next.length < 8) {
+    return NextResponse.json({ error: "New password must be at least 8 characters." }, { status: 400 });
   }
 
   try {

@@ -61,9 +61,9 @@ export async function POST(request) {
       ];
       const bootstrap = bootstrapAccounts.find((item) => item.username && item.username === username);
       if (bootstrap) {
-        if (!bootstrap.password || bootstrap.password.length < 12) {
+        if (!bootstrap.password || bootstrap.password.length < 8) {
           return NextResponse.json(
-            { error: `For first-time sign-in, set ${bootstrap.passwordVariable} to at least 12 characters in the server environment, then restart or redeploy the app.` },
+            { error: `For first-time sign-in, set ${bootstrap.passwordVariable} to at least 8 characters in the server environment, then restart or redeploy the app.` },
             { status: 503 },
           );
         }

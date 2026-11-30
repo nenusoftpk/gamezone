@@ -8,7 +8,7 @@ export default function Account() {
   const [current, setCurrent] = useState(""), [next, setNext] = useState(""), [confirm, setConfirm] = useState(""), [error, setError] = useState(""), [saving, setSaving] = useState(false);
   const [visible, setVisible] = useState({ current: false, next: false, confirm: false });
   if (!db) return null;
-  const minPasswordLength = db.user.role === "superadmin" ? 12 : 8;
+  const minPasswordLength = 8;
   const toggleVisible = (field) => setVisible((value) => ({ ...value, [field]: !value[field] }));
 
   const passwordInput = (label, field, value, setValue, autoComplete) => (
