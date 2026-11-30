@@ -11,6 +11,23 @@ const unavailable = () => NextResponse.json(
   { status: 503 },
 );
 
+async function removeLegacyUniqueRoleIndex() {
+  let indexes;
+  try {
+    indexes = await Superadmin.collection.indexes();
+  } catch (error) {
+    if (error?.code === 26) return;
+    throw error;
+  }
+  const index = indexes.find((item) => item.unique && Object.keys(item.key || {}).length === 1 && item.key.role === 1);
+  if (!index) return;
+  try {
+    await Superadmin.collection.dropIndex(index.name);
+  } catch (error) {
+    if (error?.code !== 27) throw error;
+  }
+}
+
 export async function POST(request) {
   let credentials;
   try {
@@ -25,34 +42,51 @@ export async function POST(request) {
   try {
     const secret = getSuperadminAuthSecret();
     await connectToDatabase();
-    let account = await Superadmin.findOne({ role: "superadmin" });
+    await removeLegacyUniqueRoleIndex();
+    const username = credentials.username.trim().toLowerCase();
+    let account = await Superadmin.findOne({ role: "superadmin", username });
 
     if (!account) {
-      const bootstrapPassword = process.env.SUPERADMIN_PASSWORD;
-      if (!bootstrapPassword || bootstrapPassword.length < 12) {
-        return NextResponse.json(
-          { error: "Set SUPERADMIN_PASSWORD to at least 12 characters in .env.local, then restart the app." },
-          { status: 503 },
-        );
+      const bootstrapAccounts = [
+        {
+          username: (process.env.SUPERADMIN_USERNAME || "superadmin").trim().toLowerCase(),
+          password: process.env.SUPERADMIN_PASSWORD,
+          passwordVariable: "SUPERADMIN_PASSWORD",
+        },
+        {
+          username: (process.env.SUPERADMIN_USERNAME2 || "").trim().toLowerCase(),
+          password: process.env.SUPERADMIN_PASSWORD2,
+          passwordVariable: "SUPERADMIN_PASSWORD2",
+        },
+      ];
+      const bootstrap = bootstrapAccounts.find((item) => item.username && item.username === username);
+      if (bootstrap) {
+        if (!bootstrap.password || bootstrap.password.length < 12) {
+          return NextResponse.json(
+            { error: `Set ${bootstrap.passwordVariable} to at least 12 characters in .env.local, then restart the app.` },
+            { status: 503 },
+          );
+        }
+        const passwordHash = await bcrypt.hash(bootstrap.password, 12);
+        if (!await bcrypt.compare(credentials.password, passwordHash)) {
+          return NextResponse.json({ error: "Username or password is incorrect." }, { status: 401 });
+        }
+        try {
+          account = await Superadmin.create({
+            username: bootstrap.username,
+            passwordHash,
+            name: "Platform Team",
+            role: "superadmin",
+          });
+        } catch (error) {
+          if (error?.code !== 11000) throw error;
+          account = await Superadmin.findOne({ role: "superadmin", username });
+          if (!account) throw error;
       }
-
-      try {
-        account = await Superadmin.create({
-          username: "superadmin",
-          passwordHash: await bcrypt.hash(bootstrapPassword, 12),
-          name: "Platform Team",
-          role: "superadmin",
-        });
-      } catch (error) {
-        if (error?.code !== 11000) throw error;
-        account = await Superadmin.findOne({ role: "superadmin" });
-        if (!account) throw error;
       }
     }
 
-    const usernameMatches = account.username === credentials.username.trim().toLowerCase();
-    const passwordMatches = await bcrypt.compare(credentials.password, account.passwordHash);
-    if (!usernameMatches || !passwordMatches) {
+    if (!account || !await bcrypt.compare(credentials.password, account.passwordHash)) {
       return NextResponse.json({ error: "Username or password is incorrect." }, { status: 401 });
     }
 

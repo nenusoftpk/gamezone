@@ -20,13 +20,13 @@ npm run build && npm start
 - `components/` Shell, Modal/Icons, TopUp
 
 ## Superadmin authentication (MongoDB)
-Superadmin sign-in is verified against a MongoDB account. Branch records, plans, license payments, public downloads, demo videos, and platform audit entries are stored in MongoDB. Branch admin credentials are hashed and verified against MongoDB; employee demo accounts and branch operational data remain in browser localStorage.
+Superadmin sign-in is verified against MongoDB accounts. The platform supports both the primary and secondary Superadmin configured by `SUPERADMIN_USERNAME` / `SUPERADMIN_PASSWORD` and `SUPERADMIN_USERNAME2` / `SUPERADMIN_PASSWORD2`; each account is added on its first successful sign-in, and existing accounts are preserved. Branch records, plans, license payments, public downloads, demo videos, and platform audit entries are stored in MongoDB. Branch admin credentials are hashed and verified against MongoDB; employee demo accounts and branch operational data remain in browser localStorage.
 
 1. Copy `.env.example` to `.env.local`.
-2. Set `SUPERADMIN_PASSWORD` to a unique password with at least 12 characters.
+2. Set each configured Superadmin password to a unique password with at least 12 characters.
 3. Replace `AUTH_SECRET` with a random value of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 4. Ensure MongoDB is running locally, or set `MONGODB_URI` to your MongoDB connection string.
-5. Restart the Next.js server. The first superadmin login creates the MongoDB account with a bcrypt-hashed password; later logins use the stored account. The first platform visit migrates the existing browser's branch, plan, payment, resource, audit, and branch-admin data into MongoDB. Subsequent superadmin page updates use MongoDB as the source of truth.
+5. Restart the Next.js server. Each configured Superadmin account is created in MongoDB with a bcrypt-hashed password on its first successful sign-in; subsequent sign-ins use the stored account. Existing Superadmin accounts are not removed or overwritten. The first platform visit migrates the existing browser's branch, plan, payment, resource, audit, and branch-admin data into MongoDB. Subsequent superadmin page updates use MongoDB as the source of truth.
 
 The MongoDB auth session is stored in an HTTP-only cookie and protects superadmin platform routes. Superadmin and branch-admin password changes are saved in MongoDB. This migration does not move customers, stations, sessions, employees, or other branch operational data out of localStorage.
 Deleting a branch removes its MongoDB branch record, admin login, and associated payment history; the platform audit entry is retained. Browser-local operational data is not affected.
