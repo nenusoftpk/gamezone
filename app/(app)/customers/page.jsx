@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useStore, money, dateStr, isActiveMember } from "@/lib/store";
+import { useStore, money, dateStr, isActiveMember, DAY, MEMBERSHIP_DAYS } from "@/lib/store";
 import { Avatar, Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
 
@@ -9,7 +9,7 @@ export default function Customers() {
   const { db, addCustomer, updateCustomer, deleteCustomer, renewMembership, say } = useStore();
   const [q, setQ] = useState(""), [top, setTop] = useState(null), [add, setAdd] = useState(false), [n, setN] = useState(""), [p, setP] = useState("");
   const [editing, setEditing] = useState(null), [editName, setEditName] = useState(""), [editPhone, setEditPhone] = useState("");
-  const [deleting, setDeleting] = useState(null);
+  const [deleting, setDeleting] = useState(null), [membershipFor, setMembershipFor] = useState(null);
   if (!db) return null;
   const admin = db.user.role === "admin";
   const rows = db.customers.filter((c) => (c.name + c.phone).toLowerCase().includes(q.toLowerCase()));
@@ -32,6 +32,18 @@ export default function Customers() {
       say("Customer and linked records deleted");
     } else say("Unable to delete customer");
   };
+  const confirmMembership = () => {
+    const customer = db.customers.find((entry) => entry.id === membershipFor?.id);
+    if (!customer) return say("Customer could not be found");
+    const active = isActiveMember(customer);
+    if (renewMembership(customer.id)) {
+      setMembershipFor(null);
+      say(active ? "Membership renewed for 30 days" : "Membership activated for 30 days");
+    } else say("Unable to update membership");
+  };
+  const renewalExpiry = membershipFor
+    ? Math.max(Date.now(), Number.isFinite(membershipFor.membershipExpiresAt) ? membershipFor.membershipExpiresAt : Date.now()) + MEMBERSHIP_DAYS * DAY
+    : null;
   return (
     <>
       <PageHead title="Customers" sub="Manage customer profiles, memberships and wallet balances">
@@ -58,7 +70,7 @@ export default function Customers() {
               <td className="r"><div className="customer-actions">
                 {member && <button type="button" className="btn sm customer-topup" onClick={() => setTop(c.id)}><Icon n="plus" size={14} />Top up</button>}
                 {admin && <>
-                  <button type="button" className="btn sm customer-membership-action" title={member ? "Renew membership for 30 days" : "Activate membership for 30 days"} onClick={() => { if (renewMembership(c.id)) say(member ? "Membership renewed for 30 days" : "Membership activated for 30 days"); else say("Unable to update membership"); }}><Icon n="users" size={15} /><span>{member ? "Renew membership" : "Activate membership"}</span></button>
+                  <button type="button" className="btn sm customer-membership-action" title={member ? "Renew membership for 30 days" : "Activate membership for 30 days"} onClick={() => setMembershipFor(c)}><Icon n="users" size={15} /><span>{member ? "Renew membership" : "Activate membership"}</span></button>
                   <div className="customer-icon-actions">
                     <button type="button" className="btn customer-icon-button" title={`Edit ${c.name}`} aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}><Icon n="edit" size={17} /></button>
                     <button type="button" className="btn danger customer-icon-button" title={`Delete ${c.name}`} aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><Icon n="trash" size={17} /></button>
@@ -70,6 +82,17 @@ export default function Customers() {
         </table>
       </section>
       {top !== null && <TopUp initial={top} onClose={() => setTop(null)} />}
+      {membershipFor && <Modal title={isActiveMember(membershipFor) ? "Renew membership?" : "Activate membership?"} onClose={() => setMembershipFor(null)}
+        foot={<><button className="btn" onClick={() => setMembershipFor(null)}>Cancel</button><button className="btn primary" onClick={confirmMembership}>{isActiveMember(membershipFor) ? "Confirm renewal" : "Confirm activation"}</button></>}>
+        <p>Confirm the membership change for <b>{membershipFor.name}</b>.</p>
+        <div className="receipt">
+          <div><span>Membership period</span><b>{MEMBERSHIP_DAYS} days</b></div>
+          <div><span>Valid until</span><b>{dateStr(renewalExpiry)}</b></div>
+          <div><span>Member benefit</span><b>10% off station rates</b></div>
+          <div><span>Membership fee</span><b>None</b></div>
+        </div>
+        <div className="callout">Active members can top up their wallet. Renewing an active membership extends it from its current expiry date.</div>
+      </Modal>}
       {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim()} onClick={() => { addCustomer(n.trim(), p); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
         <label>Full name<input value={n} onChange={(e) => setN(e.target.value)} /></label>
         <label>Phone<input value={p} placeholder="03XX-XXXXXXX" onChange={(e) => setP(e.target.value)} /></label>
