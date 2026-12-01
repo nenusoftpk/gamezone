@@ -1,48 +1,15 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AUDIT, EMP, EQUIP0, GAMES_LIB, REF0, STOCK0 } from "@/lib/data";
 import { getDemoVideoSource, isSecureWebUrl } from "@/lib/resources";
+import { DAY, MIN, stationRates } from "@/lib/billing";
 
-export const RATES = { Standard: 300, Peak: 360, "VIP room": 450 }; // Rs per hour
+export { DAY, MEMBERSHIP_DAYS, MEMBER_DISCOUNT, MIN, RATES, cost, customerRates, elapsed, isActiveMember, stationRates } from "@/lib/billing";
 export const GAMES = ["EA FC 26", "Tekken 8", "Spider-Man 2", "God of War Ragnarök", "UFC 5", "Gran Turismo 7", "It Takes Two", "Call of Duty"];
-export const MIN = 60000, DAY = 86400000;
-export const MEMBER_DISCOUNT = 0.1, MEMBERSHIP_DAYS = 30;
 export const money = (n) => "Rs " + Math.round(n).toLocaleString("en-PK");
-export const isActiveMember = (customer, now = Date.now()) =>
-  Number.isFinite(customer?.membershipExpiresAt) && customer.membershipExpiresAt > now;
-export const stationRates = (station) => {
-  const perHour = station.ratePerHour ?? RATES[station.plan] ?? 0;
-  return {
-    perMinute: station.ratePerMinute ?? perHour / 60,
-    per30Minutes: station.ratePer30Minutes ?? perHour / 2,
-    perHour,
-  };
-};
-export const customerRates = (station, customer, now = Date.now()) => {
-  const rates = stationRates(station);
-  if (!isActiveMember(customer, now)) return rates;
-  return Object.fromEntries(Object.entries(rates).map(([unit, rate]) => [unit, Math.round(rate * (1 - MEMBER_DISCOUNT) * 100) / 100]));
-};
-const STAFF_ROLES = ["admin", "employee"];
 export const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, "0")).join(":");
-};
-export const elapsed = (a, now) => (a.pausedAt || now) - a.t0 - a.pausedMs;
-export const cost = (a, now) => {
-  const duration = elapsed(a, now);
-  if (duration <= 0) return 0;
-  const perMinute = a.ratePerMinute ?? a.rate / 60;
-  const per30Minutes = a.ratePer30Minutes ?? a.rate / 2;
-  const perHour = a.ratePerHour ?? a.rate;
-  if (a.rateUnit === "half_hour") return Math.ceil(duration / (35 * MIN)) * per30Minutes;
-  if (a.rateUnit === "hour") {
-    const firstHourWithGrace = 70 * MIN;
-    return duration <= firstHourWithGrace
-      ? perHour
-      : perHour + Math.ceil((duration - firstHourWithGrace) / (35 * MIN)) * per30Minutes;
-  }
-  return (duration / MIN) * perMinute;
 };
 export const timeStr = (t) => new Date(t).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" });
 export const dateStr = (t) => new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -53,6 +20,70 @@ export const customerCredentials = (phone) => {
   if (digits.length < 4) return null;
   return { username: digits, password: digits.slice(-4) };
 };
+
+const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
+const branchPayload = (data) => Object.fromEntries(BRANCH_DATA_KEYS.map((key) => [
+  key,
+  key === "accounts"
+    ? (data?.accounts || []).filter((account) => account.role === "employee")
+    : data?.[key] || [],
+]));
+const initialBranchPayload = (data, account) => {
+  const knownAdmins = [
+    ...(data.branchAdminBootstrap || []),
+    ...(data.accounts || []).filter((entry) => entry.role === "admin"),
+  ];
+  const isLegacyBranch = knownAdmins.some((entry) => String(entry.id) === String(account.id)
+    && String(entry.tenantId) === String(account.tenantId));
+  if (isLegacyBranch) return branchPayload(data);
+  const fresh = branchPayload(seed());
+  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"]) {
+    fresh[key] = [];
+  }
+  fresh.stations = fresh.stations.map((station) => ({ ...station, active: null }));
+  return fresh;
+};
+const parseResponse = async (response, fallback) => {
+  let result;
+  try { result = await response.json(); } catch { throw new Error(fallback); }
+  if (!response.ok) {
+    const error = new Error(result.error || fallback);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+};
+const withBranchData = (current, data, account) => ({
+  ...current,
+  ...data,
+  user: {
+    id: account.id,
+    role: account.role,
+    name: account.name,
+    tenantId: String(account.tenantId),
+    employeeId: account.employeeId,
+    customerId: account.customerId,
+  },
+  accounts: [
+    ...(current.accounts || []).filter((entry) => entry.role === "admin" && String(entry.tenantId) === String(account.tenantId))
+      .map(({ password, passwordHash, ...entry }) => entry),
+    ...data.accounts,
+  ],
+  tenants: current.tenants || [],
+  plans: current.plans || {},
+  payments: current.payments || [],
+  resources: current.resources || { mobileUrl: "", desktopUrl: "", videos: [] },
+  platformReady: true,
+  branchAdminBootstrap: [],
+});
+const customerView = (data, account) => ({
+  user: { id: data.customer.id, role: "customer", name: data.customer.name, tenantId: account.tenantId, customerId: data.customer.id },
+  customers: [data.customer],
+  stations: data.activeStations,
+  sessions: data.sessions,
+  ledger: data.topups,
+  customerOnly: true,
+});
 
 const seed = () => {
   const t = Date.now();
@@ -132,13 +163,6 @@ const initialAccounts = (tenants) => [
 
 const hydrate = (stored) => {
   const d = stored || seed();
-  d.customers?.forEach((customer) => {
-    const credentials = customerCredentials(customer.phone);
-    if (credentials) {
-      customer.username = credentials.username;
-      customer.password = credentials.password;
-    }
-  });
   if (!d.resources) d.resources = { mobileUrl: "", desktopUrl: "", videos: [] };
   if (!Array.isArray(d.resources.videos)) d.resources.videos = [];
   if (typeof d.resources.mobileUrl !== "string") d.resources.mobileUrl = "";
@@ -215,16 +239,102 @@ export function StoreProvider({ children }) {
   const [platformLoading, setPlatformLoading] = useState(false);
   const [platformError, setPlatformError] = useState("");
   const [resourcesError, setResourcesError] = useState("");
+  const [branchSyncError, setBranchSyncError] = useState("");
+  const [authReady, setAuthReady] = useState(false);
+  const branchReady = useRef(false);
+  const branchVersion = useRef(0);
+  const branchSaving = useRef(false);
   useEffect(() => {
-    try { setDb(hydrate(JSON.parse(localStorage.getItem("gz-demo-v2")))); } catch { setDb(hydrate(null)); }
+    let active = true;
+    let cached;
+    try { cached = hydrate(JSON.parse(localStorage.getItem("gz-demo-v2"))); } catch { cached = hydrate(null); }
+    setDb(cached);
+    const restoreSession = async () => {
+      try {
+        const { account } = await parseResponse(await fetch("/api/auth/session", { cache: "no-store" }), "Could not restore sign-in session.");
+        if (!active) return;
+        if (!account) {
+          setDb((current) => current && ({ ...current, user: null }));
+          return;
+        }
+        if (account.role === "superadmin") {
+          setDb((current) => current && ({ ...current, user: account, platformReady: false }));
+          return;
+        }
+        if (account.role === "customer") {
+          const dashboard = await parseResponse(await fetch("/api/customer/dashboard", { cache: "no-store" }), "Could not load customer information.");
+          if (active) setDb(customerView(dashboard, account));
+          return;
+        }
+        let response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not load branch data.");
+        if (!response.initialized) {
+          if (account.role !== "admin") throw new Error("Branch workspace is not initialized. Ask the branch admin to sign in.");
+          response = await parseResponse(await fetch("/api/branch/data", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data: initialBranchPayload(cached, account) }),
+          }), "Could not initialize branch data in MongoDB.");
+        }
+        if (!active) return;
+        branchVersion.current = response.version || 0;
+        branchReady.current = true;
+        localStorage.removeItem("gz-demo-v2");
+        setBranchSyncError("");
+        setDb((current) => current && withBranchData(current, response.data, account));
+      } catch (error) {
+        if (!active) return;
+        branchReady.current = false;
+        setBranchSyncError(error.message || "Could not connect to MongoDB.");
+        setDb((current) => current && ({ ...current, user: null }));
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+    restoreSession();
+    return () => { active = false; };
   }, []);
-  useEffect(() => { if (db) localStorage.setItem("gz-demo-v2", JSON.stringify(db)); }, [db]);
+  useEffect(() => {
+    const role = db?.user?.role;
+    if (!db || !branchReady.current || !["admin", "employee"].includes(role)) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      if (!active || branchSaving.current) return;
+      try {
+        const response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not refresh branch data.");
+        if (!active || response.version <= branchVersion.current) return;
+        branchVersion.current = response.version;
+        setDb((current) => current ? withBranchData(current, response.data, current.user) : current);
+        setBranchSyncError("");
+      } catch (error) {
+        if (active) setBranchSyncError(error.message || "Could not refresh branch data.");
+      }
+    }, 7000);
+    return () => { active = false; clearInterval(timer); };
+  }, [db]);
+  const customerId = db?.user?.role === "customer" ? db.user.customerId : null;
+  useEffect(() => {
+    if (!customerId) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const dashboard = await parseResponse(await fetch("/api/customer/dashboard", { cache: "no-store" }), "Could not refresh customer information.");
+        if (!active) return;
+        setDb((current) => current?.user?.role === "customer" && String(current.user.customerId) === String(customerId)
+          ? customerView(dashboard, current.user)
+          : current);
+        setBranchSyncError("");
+      } catch (error) {
+        if (active) setBranchSyncError(error.message || "Could not refresh customer information.");
+      }
+    };
+    const timer = setInterval(refresh, 7000);
+    return () => { active = false; clearInterval(timer); };
+  }, [customerId]);
   const applyPlatformData = useCallback((data) => {
     setDb((current) => current && ({
       ...current,
       ...data,
       accounts: current.accounts.filter((account) => account.role !== "admin" && account.role !== "superadmin"),
-      branchAdminBootstrap: [],
       platformReady: true,
     }));
   }, []);
@@ -288,61 +398,40 @@ export function StoreProvider({ children }) {
   }, [Boolean(db), platformRole]);
   const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(""), 2400); }, []);
   const up = (fn) => setDb((d) => fn(structuredClone(d)));
-  const who = (d) => d.user?.name || "—";
-  const log = (d, a, x) => d.audit.unshift([a, who(d), x, Date.now()]);
-  const plog = (d, a, x) => d.platformAudit.unshift([a, who(d), x, Date.now()]);
-  const cust = (d, id) => d.customers.find((c) => c.id === id);
-  const nextNo = () => "R-" + (1001 + (db?.ledger.length || 0));
-  const authenticate = (username, password) => {
-    const account = db?.accounts.find((x) => x.username.toLowerCase() === username.trim().toLowerCase() && x.password === password && x.active);
-    if (!account) {
-      const customer = db?.customers.find((entry) => entry.username === username.trim().replace(/\D/g, "") && entry.password === password);
-      if (!customer) return null;
-      return { id: customer.id, username: customer.username, role: "customer", name: customer.name, customerId: customer.id, active: true };
-    }
-    if (account.role === "admin" && !db.tenants.find((x) => x.id === account.tenantId && x.on)) return null;
-    if (account.role === "employee" && !db.employees.find((x) => x.id === account.employeeId && x.on)) return null;
-    return account;
-  };
   const changeOwnPassword = async (current, next) => {
     const isSuperadmin = db?.user?.role === "superadmin";
-    const account = isSuperadmin ? null : db?.accounts.find((x) => x.id === db.user?.id);
-    if (!isSuperadmin && !account) return "The signed-in account could not be found.";
-    if (isSuperadmin) {
+    const isBranchAccount = ["admin", "employee"].includes(db?.user?.role);
+    if (!isSuperadmin && !isBranchAccount) return "This account cannot change its password here.";
+    if (isSuperadmin || isBranchAccount) {
       try {
-        const response = await fetch("/api/auth/superadmin/password", {
+        const response = await fetch(isSuperadmin ? "/api/auth/superadmin/password" : "/api/branch/account/password", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ current, next }),
         });
-        const result = await response.json();
-        if (!response.ok) return result.error || "Could not update the superadmin password.";
-      } catch {
-        return "Could not reach the superadmin password service. Try again.";
+        const result = await parseResponse(response, "Could not update the password.");
+        if (typeof result.version === "number") branchVersion.current = result.version;
+      } catch (error) {
+        return error.message || "Could not update the password in MongoDB. Try again.";
       }
-    } else if (account.password !== current) {
-      return "Current password is incorrect.";
     }
-    up((d) => {
-      if (account) d.accounts.find((x) => x.id === account.id).password = next;
-      if (isSuperadmin) plog(d, "Password changed", "Platform account");
-      else log(d, "Password changed", "Own account");
-      return d;
-    });
     return null;
   };
-  const setAccountPassword = (accountId, next) => {
+  const setAccountPassword = async (accountId, next) => {
     const actor = db?.user, target = db?.accounts.find((x) => x.id === accountId);
-    const allowed = actor?.role === "superadmin"
-      ? target?.role === "admin"
-      : actor?.role === "admin" && target?.role === "employee" && target.tenantId === actor.tenantId;
+    const allowed = actor?.role === "admin" && target?.role === "employee" && String(target.tenantId) === String(actor.tenantId);
     if (!allowed) return "You do not have permission to change this password.";
-    up((d) => {
-      d.accounts.find((x) => x.id === accountId).password = next;
-      if (target.role === "admin") plog(d, "Branch admin password changed", target.name);
-      else log(d, "Employee password reset", target.name);
-      return d;
-    });
+    try {
+      const response = await fetch("/api/branch/employees/password", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId: target.employeeId, password: next }),
+      });
+      const result = await parseResponse(response, "Could not reset the employee password.");
+      if (typeof result.version === "number") branchVersion.current = result.version;
+    } catch (error) {
+      return error.message || "Could not save the employee password to MongoDB.";
+    }
     return null;
   };
   const requestPlatformAction = async (action, payload) => {
@@ -362,10 +451,38 @@ export function StoreProvider({ children }) {
       return "Could not reach the platform service. Check MongoDB and try again.";
     }
   };
+  const runBranchCommand = async (action, payload) => {
+    if (branchSaving.current) {
+      setBranchSyncError("Wait for the current branch change to finish.");
+      return false;
+    }
+    if (!branchReady.current || !["admin", "employee"].includes(db?.user?.role)) {
+      setBranchSyncError("Sign in to a branch account before changing its data.");
+      return false;
+    }
+    branchSaving.current = true;
+    try {
+      const response = await fetch("/api/branch/commands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, payload, version: branchVersion.current }),
+      });
+      const result = await parseResponse(response, "Could not save this change to MongoDB.");
+      branchVersion.current = result.version || branchVersion.current;
+      setBranchSyncError("");
+      setDb((current) => current ? withBranchData(current, result.data, current.user) : current);
+      return result.result && Object.keys(result.result).length ? result.result : true;
+    } catch (error) {
+      setBranchSyncError(error.message || "Could not save this change to MongoDB.");
+      return false;
+    } finally {
+      branchSaving.current = false;
+    }
+  };
 
   const api = {
-    db, say, nextNo, authenticate, changeOwnPassword, setAccountPassword,
-    platformLoading, platformError, resourcesError,
+    db, say, changeOwnPassword, setAccountPassword,
+    platformLoading, platformError, resourcesError, branchSyncError, authReady,
     login: async (account) => {
       if (account.role === "superadmin") {
         setPlatformLoading(true);
@@ -378,347 +495,61 @@ export function StoreProvider({ children }) {
         } finally {
           setPlatformLoading(false);
         }
-      }
-      up((d) => {
-        if (account.role === "admin") {
-          d.employees.forEach((employee) => { employee.tenantId = String(employee.tenantId); });
-          d.accounts.forEach((entry) => {
-            if (entry.role === "employee") entry.tenantId = String(entry.tenantId);
-          });
+        up((data) => { data.user = account; return data; });
+      } else if (account.role === "customer") {
+        const dashboard = await parseResponse(await fetch("/api/customer/dashboard", { cache: "no-store" }), "Could not load customer information.");
+        setDb(customerView(dashboard, account));
+      } else {
+        let response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not load branch data.");
+        if (!response.initialized) {
+          if (account.role !== "admin") throw new Error("Branch workspace is not initialized. Ask the branch admin to sign in.");
+          response = await parseResponse(await fetch("/api/branch/data", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data: initialBranchPayload(db, account) }),
+          }), "Could not initialize branch data in MongoDB.");
         }
-        d.user = {
-          id: account.id,
-          role: account.role,
-          name: account.name,
-          tenantId: account.tenantId === undefined ? undefined : String(account.tenantId),
-          customerId: account.role === "customer" ? account.customerId : undefined,
-        };
-        return d;
-      });
+        branchVersion.current = response.version || 0;
+        branchReady.current = true;
+        localStorage.removeItem("gz-demo-v2");
+        setBranchSyncError("");
+        setDb((current) => current && withBranchData(current, response.data, account));
+      }
+      setAuthReady(true);
     },
     logout: async () => {
-      if (db?.user?.role === "superadmin") {
-        const response = await fetch("/api/auth/logout", { method: "POST" });
-        if (!response.ok) throw new Error("The superadmin session could not be cleared.");
-      }
-      up((d) => { d.user = null; return d; });
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("The sign-in session could not be cleared.");
+      branchReady.current = false;
+      up((data) => { data.user = null; return data; });
     },
-    topUp: (customerId, amount, method, ref, no) => {
-      const customer = db?.customers.find((entry) => entry.id === customerId);
-      if (!STAFF_ROLES.includes(db?.user?.role) || !isActiveMember(customer) || !Number.isFinite(amount) || amount <= 0
-        || !["Cash", "Easypaisa", "JazzCash", "Bank transfer"].includes(method)
-        || (method !== "Cash" && !ref?.trim())) return false;
-      up((d) => {
-        cust(d, customerId).balance += amount;
-        d.ledger.unshift({ id: "L" + Date.now(), no, t: Date.now(), customerId, type: "topup", amount, method, ref, by: who(d) });
-        log(d, "Top-up", `Added Rs ${amount.toLocaleString()} to ${cust(d, customerId).name} (${method})`);
-        return d;
-      });
-      return true;
-    },
-    sellPackage: (customerId, pkg, method, no) => up((d) => {
-      const credit = Math.round((pkg.min / 60) * RATES.Standard);
-      cust(d, customerId).balance += credit;
-      d.ledger.unshift({ id: "L" + Date.now(), no, t: Date.now(), customerId, type: "package", amount: credit, paid: pkg.price, method, ref: pkg.n, by: who(d) });
-      log(d, "Package sale", `${pkg.n} sold to ${cust(d, customerId).name} for Rs ${pkg.price}`); return d;
-    }),
-    addCustomer: (name, phone) => up((d) => {
-      const credentials = customerCredentials(phone);
-      d.customers.push({ id: Date.now(), name, phone: phone || "—", balance: 0, ...(credentials || {}) });
-      log(d, "New customer", name);
-      return d;
-    }),
-    renewMembership: (id) => {
-      const customer = db?.customers.find((entry) => entry.id === id);
-      if (db?.user?.role !== "admin" || !customer) return false;
-      up((d) => {
-        const entry = cust(d, id), now = Date.now();
-        const currentExpiry = Number.isFinite(entry.membershipExpiresAt) ? entry.membershipExpiresAt : now;
-        entry.membershipExpiresAt = Math.max(now, currentExpiry) + MEMBERSHIP_DAYS * DAY;
-        log(d, "Membership renewed", `${entry.name} · valid until ${new Date(entry.membershipExpiresAt).toLocaleDateString("en-GB")}`);
-        return d;
-      });
-      return true;
-    },
-    updateCustomer: (id, name, phone) => {
-      const customer = db?.customers.find((entry) => entry.id === id);
-      if (db?.user?.role !== "admin" || !customer || !name?.trim()) return false;
-      up((d) => {
-        const entry = cust(d, id);
-        if (!entry) return d;
-        const previousName = entry.name;
-        const credentials = customerCredentials(phone);
-        entry.name = name.trim();
-        entry.phone = phone?.trim() || "—";
-        if (credentials) {
-          entry.username = credentials.username;
-          entry.password = credentials.password;
-        } else {
-          delete entry.username;
-          delete entry.password;
-        }
-        log(d, "Customer updated", `${previousName} → ${entry.name}`);
-        return d;
-      });
-      return true;
-    },
-    deleteCustomer: (id) => {
-      const customer = db?.customers.find((entry) => entry.id === id);
-      if (db?.user?.role !== "admin" || !customer) return false;
-      up((d) => {
-        const entry = cust(d, id);
-        if (!entry) return d;
-        d.stations.forEach((station) => {
-          if (station.active?.customerId === id) station.active = null;
-        });
-        d.customers = d.customers.filter((item) => item.id !== id);
-        d.sessions = d.sessions.filter((session) => session.customerId !== id);
-        d.ledger = d.ledger.filter((item) => item.customerId !== id);
-        d.customerCredits = d.customerCredits.filter((credit) => credit.customerId !== id);
-        d.refunds = d.refunds.filter((refund) => refund.customerId !== id);
-        d.cafeOrders = d.cafeOrders.filter((order) => order.customerId !== id);
-        log(d, "Customer deleted", `${entry.name} · linked customer records removed`);
-        return d;
-      });
-      return true;
-    },
-    addExpense: (category, description, amount) => {
-      if (!STAFF_ROLES.includes(db?.user?.role) || !description.trim() || !Number.isFinite(amount) || amount <= 0) return false;
-      up((d) => {
-        const expense = { id: Date.now(), category, description, amount, t: Date.now(), by: who(d), recordedRole: d.user.role };
-        d.expenses.unshift(expense);
-        log(d, "Expense recorded", `${category} · Rs ${amount} · ${description}`);
-        return d;
-      });
-      return true;
-    },
-    repayCustomerCredit: (id, amount, method, ref = "") => {
-      const credit = db?.customerCredits.find((x) => x.id === id);
-      const reference = typeof ref === "string" ? ref.trim() : "";
-      if (!STAFF_ROLES.includes(db?.user?.role) || !credit || !Number.isFinite(amount) || amount <= 0 || amount > credit.amount - credit.paid
-        || !["Cash", "Easypaisa", "JazzCash", "Bank transfer"].includes(method)
-        || (method !== "Cash" && !reference)) return false;
-      up((d) => {
-        const entry = d.customerCredits.find((x) => x.id === id);
-        const now = Date.now(), customer = cust(d, entry.customerId);
-        entry.paid += amount;
-        entry.payments.push({ amount, method, ref: reference, t: now, by: who(d) });
-        d.ledger.unshift({ id: "L" + now, no: "", t: now, customerId: entry.customerId, type: "credit_payment", amount, method, ref: reference, creditId: id, by: who(d) });
-        if (entry.sourceSessionId) {
-          const session = d.sessions.find((item) => item.id === entry.sourceSessionId);
-          if (session) {
-            session.paid += amount;
-            session.due = Math.max(0, session.due - amount);
-            session.payments.push({ amount, method, ref: reference, t: now, by: who(d) });
-          }
-        }
-        log(d, "Customer credit repayment", `${customer.name} · Rs ${amount} (${method})`);
-        return d;
-      });
-      return true;
-    },
-    addEquipment: (name, category, total) => {
-      if (db?.user?.role !== "admin" || !name.trim() || !category.trim() || !Number.isInteger(total) || total < 1 || db.equipment.some((item) => item.n.toLowerCase() === name.trim().toLowerCase())) return false;
-      up((d) => {
-        d.equipment.push({ n: name.trim(), c: category.trim(), total, use: 0, repair: 0 });
-        log(d, "Equipment added", `${name.trim()} · ${total}`);
-        return d;
-      });
-      return true;
-    },
-    adjustEquipmentRepair: (name, delta) => {
-      const item = db?.equipment.find((entry) => entry.n === name);
-      if (db?.user?.role !== "admin" || !item || ![-1, 1].includes(delta) || item.repair + delta < 0 || item.use + item.repair + delta > item.total) return false;
-      up((d) => {
-        const equipment = d.equipment.find((entry) => entry.n === name);
-        equipment.repair += delta;
-        log(d, "Equipment repair count changed", `${name} · ${equipment.repair} in repair`);
-        return d;
-      });
-      return true;
-    },
-    addGame: (title, genre, rating, players, consoles) => {
-      if (db?.user?.role !== "admin" || !title.trim() || !genre.trim() || !rating.trim() || !players.trim() || !Number.isInteger(consoles) || consoles < 1 || db.gamesLibrary.some((game) => game.t.toLowerCase() === title.trim().toLowerCase())) return false;
-      up((d) => {
-        d.gamesLibrary.push({ t: title.trim(), g: genre.trim(), r: rating.trim(), p: players.trim(), n: consoles });
-        log(d, "Game added to library", `${title.trim()} · ${consoles} consoles`);
-        return d;
-      });
-      return true;
-    },
-    addCafeStock: (name, quantity, min, price) => {
-      if (db?.user?.role !== "admin" || !name.trim() || !Number.isInteger(quantity) || quantity < 0 || !Number.isInteger(min) || min < 0 || !Number.isFinite(price) || price <= 0 || db.cafeStock.some((item) => item.n.toLowerCase() === name.trim().toLowerCase())) return false;
-      up((d) => {
-        d.cafeStock.push({ n: name.trim(), q: quantity, min, price });
-        log(d, "Cafe stock item added", `${name.trim()} · ${quantity} in stock`);
-        return d;
-      });
-      return true;
-    },
-    adjustCafeStock: (name, delta) => {
-      const item = db?.cafeStock.find((entry) => entry.n === name);
-      if (db?.user?.role !== "admin" || !item || !Number.isInteger(delta) || delta === 0 || item.q + delta < 0) return false;
-      up((d) => {
-        const stock = d.cafeStock.find((entry) => entry.n === name);
-        stock.q += delta;
-        log(d, "Cafe stock adjusted", `${name} · ${delta > 0 ? "+" : ""}${delta} · ${stock.q} in stock`);
-        return d;
-      });
-      return true;
-    },
-    placeCafeOrder: (items, customerId, method, ref) => {
-      if (!STAFF_ROLES.includes(db?.user?.role) || !Array.isArray(items) || !items.length
-        || (customerId !== null && !db.customers.some((customer) => customer.id === customerId))
-        || !["Cash", "Easypaisa", "JazzCash", "Bank transfer"].includes(method)
-        || (method !== "Cash" && !ref?.trim())) return false;
-      const names = new Set();
-      const orderItems = items.map((item) => {
-        if (!item || typeof item.name !== "string") return null;
-        const { name, quantity } = item;
-        const stock = db.cafeStock.find((item) => item.n === name);
-        if (!stock || !Number.isInteger(quantity) || quantity <= 0 || quantity > stock.q || names.has(name)) return null;
-        names.add(name);
-        return { name: stock.n, quantity, price: stock.price };
-      });
-      if (orderItems.some((item) => !item)) return false;
-      const total = orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-      up((d) => {
-        if (orderItems.some((item) => {
-          const stock = d.cafeStock.find((entry) => entry.n === item.name);
-          return !stock || stock.q < item.quantity;
-        })) return d;
-        const now = Date.now(), id = "C" + now, reference = ref?.trim() || "";
-        orderItems.forEach((item) => {
-          d.cafeStock.find((stock) => stock.n === item.name).q -= item.quantity;
-        });
-        d.cafeOrders.unshift({ id, customerId, items: orderItems, total, method, ref: reference, by: who(d), t: now });
-        d.ledger.unshift({ id: "L" + now, no: "", t: now, customerId, type: "cafe_order", amount: total, method, ref: reference, orderId: id, by: who(d) });
-        log(d, "Cafe order", `${customerId === null ? "Walk-in" : cust(d, customerId).name} · Rs ${total} (${method})`);
-        return d;
-      });
-      return true;
-    },
-    start: (stationId, customerId, game, players, billingMode = "wallet", rateUnit = "minute") => up((d) => {
-      const s = d.stations.find((x) => x.id === stationId);
-      if (!s) return d;
-      const customer = cust(d, customerId), rates = customerRates(s, customer);
-      if (s.active || s.status !== "ok" || !customer || !["wallet", "checkout"].includes(billingMode)
-        || !["minute", "half_hour", "hour"].includes(rateUnit)) return d;
-      s.active = { customerId, game, players, billingMode, rateUnit, by: who(d), rate: rates.perHour, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour, t0: Date.now(), pausedMs: 0, pausedAt: 0 };
-      log(d, "Session start", `${s.name} · ${game} · ${cust(d, customerId).name}`); return d;
-    }),
-    editActiveCustomer: (stationId, customerId) => {
-      const station = db?.stations.find((entry) => entry.id === stationId);
-      const customer = db?.customers.find((entry) => entry.id === customerId);
-      if (db?.user?.role !== "admin" || !station?.active || !Number.isInteger(customerId) || !customer || station.active.customerId === customerId) return false;
-      up((d) => {
-        const activeStation = d.stations.find((entry) => entry.id === stationId);
-        const nextCustomer = cust(d, customerId);
-        if (!activeStation?.active || !nextCustomer) return d;
-        const previousCustomer = cust(d, activeStation.active.customerId);
-        activeStation.active.customerId = customerId;
-        log(d, "Session customer changed", `${activeStation.name} · ${previousCustomer?.name || "Unknown"} → ${nextCustomer.name}`);
-        return d;
-      });
-      return true;
-    },
-    pause: (stationId) => up((d) => {
-      const a = d.stations.find((x) => x.id === stationId).active;
-      if (a.pausedAt) { a.pausedMs += Date.now() - a.pausedAt; a.pausedAt = 0; } else a.pausedAt = Date.now();
-      return d;
-    }),
-    move: (fromId, toId) => up((d) => {
-      const a = d.stations.find((x) => x.id === fromId), b = d.stations.find((x) => x.id === toId);
-      if (!a.active || b.active || b.status !== "ok") return d;
-      b.active = a.active; a.active = null; log(d, "Station switch", `${a.name} → ${b.name}`); return d;
-    }),
-    end: (stationId) => up((d) => {
-      const s = d.stations.find((x) => x.id === stationId), a = s.active, now = Date.now();
-      const amount = Math.round(cost(a, now)), c = cust(d, a.customerId);
-      const walletPaid = Math.min(c.balance, amount), due = amount - walletPaid;
-      c.balance -= walletPaid;
-      d.sessions.unshift({ id: "S" + now, customerId: a.customerId, game: a.game, players: a.players, rateUnit: a.rateUnit || "minute", station: s.name, minutes: Math.round(elapsed(a, now) / MIN), amount, paid: walletPaid, due, payments: [], billingMode: a.billingMode || "wallet", by: a.by || who(d), t: now });
-      if (walletPaid > 0) d.ledger.unshift({ id: "L" + now, no: "", t: now, customerId: a.customerId, type: "debit", amount: -walletPaid, method: s.name, ref: "", by: who(d) });
-      log(d, "Session end", `${s.name} · ${c.name} · Rs ${amount}${due ? ` · Rs ${due} due at checkout` : ""}`); s.active = null; return d;
-    }),
-    checkoutSession: (id, method, ref, deferToCredit = false) => {
-      const session = db?.sessions.find((entry) => entry.id === id);
-      const customer = session && db.customers.find((entry) => entry.id === session.customerId);
-      const walletApplied = customer ? Math.min(customer.balance, session.due) : 0;
-      const toCollect = session ? session.due - walletApplied : 0;
-      if (!STAFF_ROLES.includes(db?.user?.role) || !session || session.creditId || session.due <= 0 || !customer
-        || (deferToCredit && toCollect <= 0)
-        || (!deferToCredit && toCollect > 0 && (!["Cash", "Easypaisa", "JazzCash", "Bank transfer"].includes(method) || (method !== "Cash" && !ref?.trim())))) return false;
-      up((d) => {
-        const bill = d.sessions.find((entry) => entry.id === id);
-        if (!bill || bill.creditId || bill.due <= 0) return d;
-        const c = cust(d, bill.customerId), now = Date.now(), wallet = Math.min(c.balance, bill.due);
-        c.balance -= wallet;
-        bill.paid += wallet;
-        bill.due -= wallet;
-        if (wallet > 0) {
-          bill.payments.push({ amount: wallet, method: "Wallet", ref: "", t: now, by: who(d) });
-          d.ledger.unshift({ id: "L" + now, no: "", t: now, customerId: bill.customerId, type: "debit", amount: -wallet, method: "Session checkout", ref: bill.id, by: who(d) });
-        }
-        const collected = bill.due, reference = ref?.trim() || "";
-        if (collected > 0) {
-          if (deferToCredit) {
-            const creditId = "loan-" + bill.id;
-            d.customerCredits.unshift({ id: creditId, customerId: bill.customerId, description: `${bill.station} · ${bill.game}`, amount: collected, paid: 0, t: now, by: who(d), payments: [], sourceSessionId: id });
-            bill.creditId = creditId;
-          } else {
-            bill.paid += collected;
-            bill.due = 0;
-            bill.payments.push({ amount: collected, method, ref: reference, t: now, by: who(d) });
-            d.ledger.unshift({ id: "L" + now + "-checkout", no: "", t: now, customerId: bill.customerId, type: "session_payment", amount: collected, method, ref: reference, sessionId: id, by: who(d) });
-          }
-        }
-        log(d, deferToCredit ? "Session added to customer credit" : "Session bill paid", `${c.name} · Rs ${wallet} from wallet${collected ? deferToCredit ? ` · Rs ${collected} added to customer credit` : ` and Rs ${collected} (${method})` : ""}`);
-        return d;
-      });
-      return true;
-    },
-    requestRefund: (customerId, amt, why) => up((d) => {
-      d.refunds.unshift({ id: Date.now(), customerId, amt, why, by: who(d), st: "pending", t: Date.now() });
-      log(d, "Refund request", `Rs ${amt} for ${cust(d, customerId)?.name || "walk-in"}`); return d;
-    }),
-    decideRefund: (id, st) => up((d) => {
-      const r = d.refunds.find((x) => x.id === id); if (r.st !== "pending") return d;
-      r.st = st;
-      if (st === "approved" && r.customerId !== null) {
-        cust(d, r.customerId).balance += r.amt;
-        d.ledger.unshift({ id: "L" + Date.now(), no: "", t: Date.now(), customerId: r.customerId, type: "refund", amount: r.amt, method: "Refund", ref: r.why, by: who(d) });
-      }
-      log(d, "Refund " + st, `Rs ${r.amt} · requested by ${r.by}`); return d;
-    }),
-    closeShift: (expected, counted) => up((d) => {
-      d.shifts.unshift({ id: Date.now(), by: who(d), t: Date.now(), expected, counted });
-      log(d, "Shift closed", `Expected Rs ${expected}, counted Rs ${counted}`); return d;
-    }),
-    addStation: (name, room, model, rates) => {
-      if (db?.user?.role !== "admin" || !name?.trim() || !room?.trim() || !model?.trim() || !rates
-        || db.stations.some((station) => station.name.toLowerCase() === name.trim().toLowerCase())
-        || ![rates.perMinute, rates.per30Minutes, rates.perHour].every((rate) => Number.isFinite(rate) && rate > 0)) return false;
-      up((d) => {
-        d.stations.push({ id: Date.now(), name: name.trim(), room: room.trim(), model: model.trim(), plan: "Standard", status: "ok", active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });
-        log(d, "Station added", `${name.trim()} · ${room.trim()}`);
-        return d;
-      });
-      return true;
-    },
-    setStation: (id, patch) => {
-      const station = db?.stations.find((item) => item.id === id);
-      if (db?.user?.role !== "admin" || !station
-        || (patch.status !== undefined && !["ok", "maintenance"].includes(patch.status))
-        || [patch.ratePerMinute, patch.ratePer30Minutes, patch.ratePerHour].some((rate) => rate !== undefined && (!Number.isFinite(rate) || rate <= 0))) return false;
-      up((d) => {
-        Object.assign(d.stations.find((item) => item.id === id), patch);
-        log(d, "Station updated", `${station.name} · rates or status`);
-        return d;
-      });
-      return true;
-    },
-    // platform (superadmin)
+    topUp: (customerId, amount, method, ref) => runBranchCommand("wallet.topup", { customerId, amount, method, ref }),
+    sellPackage: (customerId, pkg, method) => runBranchCommand("package.sell", { customerId, packageName: pkg.n, method }),
+    addCustomer: (name, phone) => runBranchCommand("customer.create", { name, phone }),
+    renewMembership: (customerId) => runBranchCommand("customer.membership.renew", { customerId }),
+    updateCustomer: (customerId, name, phone) => runBranchCommand("customer.update", { customerId, name, phone }),
+    deleteCustomer: (customerId) => runBranchCommand("customer.delete", { customerId }),
+    addExpense: (category, description, amount) => runBranchCommand("expense.create", { category, description, amount }),
+    repayCustomerCredit: (creditId, amount, method, ref = "") => runBranchCommand("credit.repay", { creditId, amount, method, ref }),
+    addEquipment: (name, category, total) => runBranchCommand("inventory.equipment.create", { name, category, total }),
+    adjustEquipmentRepair: (name, delta) => runBranchCommand("inventory.equipment.repair", { name, delta }),
+    addGame: (title, genre, rating, players, consoles) => runBranchCommand("inventory.game.create", { title, genre, rating, players, consoles }),
+    addCafeStock: (name, quantity, min, price) => runBranchCommand("cafe.stock.create", { name, quantity, min, price }),
+    adjustCafeStock: (name, delta) => runBranchCommand("cafe.stock.adjust", { name, delta }),
+    placeCafeOrder: (items, customerId, method, ref) => runBranchCommand("cafe.order.create", { items, customerId, method, ref }),
+    start: (stationId, customerId, game, players, billingMode = "wallet", rateUnit = "minute") => runBranchCommand("session.start", { stationId, customerId, game, players, billingMode, rateUnit }),
+    pause: (stationId) => runBranchCommand("session.pause", { stationId }),
+    move: (fromStationId, toStationId) => runBranchCommand("session.move", { fromStationId, toStationId }),
+    editActiveCustomer: (stationId, customerId) => runBranchCommand("session.customer.update", { stationId, customerId }),
+    end: (stationId) => runBranchCommand("session.end", { stationId }),
+    checkoutSession: (sessionId, method, ref, deferToCredit = false) => runBranchCommand("session.checkout", { sessionId, method, ref, deferToCredit }),
+    requestRefund: (customerId, amount, why) => runBranchCommand("refund.request", { customerId, amount, why }),
+    decideRefund: (refundId, status) => runBranchCommand("refund.decide", { refundId, status }),
+    closeShift: (openingFloat, counted) => runBranchCommand("shift.close", { openingFloat, counted }),
+    addStation: (name, room, model, rates) => runBranchCommand("station.create", { name, room, model, rates }),
+    setStation: (stationId, patch) => runBranchCommand("station.update", { stationId, patch }),
+    createEmployee: (form) => runBranchCommand("employee.create", form),
+    toggleEmployee: (employeeId) => runBranchCommand("employee.toggle", { employeeId }),
     createTenant: (form) => requestPlatformAction("tenant.create", form),
     toggleTenant: (id) => requestPlatformAction("tenant.toggle", { tenantId: id }),
     setTenantPlan: (id, plan) => requestPlatformAction("tenant.plan", { tenantId: id, plan }),
@@ -743,21 +574,6 @@ export function StoreProvider({ children }) {
       return requestPlatformAction("resources.video.save", { id, title: cleanTitle, url: cleanUrl });
     },
     deleteDemoVideo: (id) => requestPlatformAction("resources.video.delete", { id }),
-    createEmployee: (f) => up((d) => {
-      const id = Date.now();
-      d.employees.push({ id, name: f.name, role: "Cashier", shift: "Unassigned", limit: 300, on: true, tenantId: d.user.tenantId });
-      d.accounts.push({ id: `employee-${id}`, username: f.username, password: f.password, role: "employee", name: f.name, tenantId: d.user.tenantId, employeeId: id, active: true });
-      log(d, "Employee added", f.name); return d;
-    }),
-    toggleEmployee: (id) => up((d) => {
-      const employee = d.employees.find((x) => x.id === id && x.tenantId === d.user.tenantId);
-      if (!employee || d.user.role !== "admin") return d;
-      employee.on = !employee.on;
-      const account = d.accounts.find((x) => x.employeeId === id);
-      if (account) account.active = employee.on;
-      return d;
-    }),
-    reset: () => { localStorage.removeItem("gz-demo-v2"); setDb(hydrate(seed())); },
   };
   return <Ctx.Provider value={api}>{children}{toast && <div className="toast" role="status">{toast}</div>}</Ctx.Provider>;
 }

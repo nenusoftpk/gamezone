@@ -18,7 +18,7 @@ export default function Cash() {
   return (
     <>
       <PageHead title="Cash collection" sub={mine ? "Your shift: what came in, what should be in the drawer, and what you counted" : "All cashiers today"}>
-        <button className="btn primary" disabled={count === "" || closed} onClick={() => { closeShift(expected, +count); setClosed(true); say("Shift closed and saved"); }}>{closed ? "Shift closed" : "Close shift"}</button>
+        <button className="btn primary" disabled={count === "" || closed} onClick={async () => { if (!await closeShift(+float, +count)) return say("Unable to close shift"); setClosed(true); say("Shift closed and saved"); }}>{closed ? "Shift closed" : "Close shift"}</button>
       </PageHead>
       <div className="kpis">
         <div className="kpi"><span>Cash received</span><b>{money(cash)}</b><small>Top-ups, packages and checkouts</small></div>

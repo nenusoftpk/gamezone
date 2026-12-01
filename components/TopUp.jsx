@@ -5,24 +5,30 @@ import { Modal } from "@/components/ui";
 import Receipt from "@/components/Receipt";
 
 export default function TopUp({ initial, onClose }) {
-  const { db, topUp, say, nextNo } = useStore();
-  const [c, setC] = useState(initial), [amt, setAmt] = useState(1000), [m, setM] = useState("Cash"), [ref, setRef] = useState(""), [rc, setRc] = useState(null), [error, setError] = useState("");
+  const { db, topUp, say } = useStore();
+  const [c, setC] = useState(initial), [amt, setAmt] = useState(1000), [m, setM] = useState("Cash"), [ref, setRef] = useState(""), [rc, setRc] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   if (rc) return <Receipt r={rc} onClose={onClose} />;
   const members = db.customers.filter((customer) => isActiveMember(customer));
   const customer = members.find((entry) => entry.id === +c) || members[0];
   const digital = m !== "Cash", bad = !customer || !(amt > 0) || (digital && !ref.trim());
-  const go = () => {
-    const no = nextNo();
-    if (!customer || !topUp(customer.id, +amt, m, ref.trim(), no)) {
-      setError("Only active members can top up. Check the customer's membership and try again.");
-      return;
+  const go = async () => {
+    if (!customer) return;
+    setBusy(true);
+    try {
+      const result = await topUp(customer.id, +amt, m, ref.trim());
+      if (!result) {
+        setError("Only active members can top up. Check the customer's membership and try again.");
+        return;
+      }
+      say(`${money(amt)} added to wallet`);
+      setRc({ no: result.no, t: Date.now(), name: customer.name, what: "Top-up", detail: money(amt), method: m, ref: ref.trim(), balance: customer.balance + +amt, by: db.user.name });
+    } finally {
+      setBusy(false);
     }
-    say(`${money(amt)} added to wallet`);
-    setRc({ no, t: Date.now(), name: customer.name, what: "Top-up", detail: money(amt), method: m, ref: ref.trim(), balance: customer.balance + +amt, by: db.user.name });
   };
   return (
     <Modal title="Wallet top-up" onClose={onClose}
-      foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={bad} onClick={go}>Add to wallet</button></>}>
+      foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={bad || busy} onClick={go}>{busy ? "Saving…" : "Add to wallet"}</button></>}>
       {members.length ? <>
         <label>Active member<select value={customer.id} onChange={(e) => { setC(e.target.value); setError(""); }}>{members.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {money(entry.balance)}</option>)}</select></label>
         <label>Amount (Rs)<input type="number" min="1" value={amt} onChange={(e) => setAmt(e.target.value)} /></label>

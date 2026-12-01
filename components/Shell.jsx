@@ -21,7 +21,7 @@ const NAV = {
   superadmin: [["Platform", [["/platform", "Overview", "chart"], ["/tenants", "Branches", "building"], ["/plans", "Plans", "box"], ["/subscriptions", "Payments", "wallet"], ["/resources", "Downloads & demos", "file"], ["/platform-audit", "Platform audit", "shield"], ["/account", "Change password", "shield"]]]],
 };
 export default function Shell({ children }) {
-  const { db, logout, say } = useStore();
+  const { db, logout, say, authReady, branchSyncError } = useStore();
   const path = usePathname(), router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const role = db?.user?.role;
@@ -42,7 +42,7 @@ export default function Shell({ children }) {
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [drawerOpen]);
-  if (!db?.user || !allowed) return <div className="boot">Loading…</div>;
+  if (!authReady || !db?.user || !allowed) return <div className="boot">Loading…</div>;
   const u = db.user;
   return (
     <div className="shell">
@@ -72,7 +72,7 @@ export default function Shell({ children }) {
           }}><Icon n="out" />Sign out</button>
         </div>
       </aside>
-      <main className="main">{children}<TableEnhancer /></main>
+      <main className="main">{branchSyncError && role !== "superadmin" && <div className="callout warn" role="alert">{branchSyncError}</div>}{children}<TableEnhancer /></main>
     </div>
   );
 }

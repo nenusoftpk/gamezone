@@ -20,11 +20,11 @@ export default function Inventory() {
   const low = db.cafeStock.filter((item) => item.q < item.min).length;
   const openAdd = () => { setName(""); setCategory(EQUIPMENT_TYPES[0]); setTotal(""); setGenre(""); setRating("E"); setPlayers("1"); setConsoles(""); setQuantity(""); setMin(""); setPrice(""); setAdding(true); };
   const closeAdd = () => setAdding(false);
-  const save = () => {
+  const save = async () => {
     let ok = false;
-    if (tab === "eq") ok = addEquipment(name, category, Number(total));
-    if (tab === "gm") ok = addGame(name, genre, rating, players, Number(consoles));
-    if (tab === "cf") ok = addCafeStock(name, Number(quantity), Number(min), Number(price));
+    if (tab === "eq") ok = await addEquipment(name, category, Number(total));
+    if (tab === "gm") ok = await addGame(name, genre, rating, players, Number(consoles));
+    if (tab === "cf") ok = await addCafeStock(name, Number(quantity), Number(min), Number(price));
     if (!ok) { say("Unable to add item. Check the details or use a unique name."); return; }
     closeAdd();
     say(tab === "eq" ? "Equipment added" : tab === "gm" ? "Game added to library" : "Cafe stock item added");
@@ -45,7 +45,7 @@ export default function Inventory() {
       <div className="panel">
         {!employee && activeTab === "eq" && <table><thead><tr><th>Item</th><th>Type</th><th className="r">Total</th><th className="r">In use</th><th className="r">In repair</th><th className="r">Free</th><th>Usage</th></tr></thead>
           <tbody>{db.equipment.map((item) => <tr key={item.n}><td><b>{item.n}</b></td><td>{item.c}</td><td className="r">{item.total}</td><td className="r">{item.use}</td>
-            <td className="r"><span className="qty"><button disabled={item.repair === 0} onClick={() => adjustEquipmentRepair(item.n, -1)}>−</button>{item.repair}<button disabled={item.use + item.repair >= item.total} onClick={() => adjustEquipmentRepair(item.n, 1)}>+</button></span></td>
+            <td className="r"><span className="qty"><button disabled={item.repair === 0} onClick={async () => { await adjustEquipmentRepair(item.n, -1); }}>−</button>{item.repair}<button disabled={item.use + item.repair >= item.total} onClick={async () => { await adjustEquipmentRepair(item.n, 1); }}>+</button></span></td>
             <td className="r"><b>{item.total - item.use - item.repair}</b></td><td><div className="prog"><i style={{ width: (item.use / item.total) * 100 + "%" }} /></div></td></tr>)}
             {!db.equipment.length && <tr><td colSpan="7" className="empty">No equipment has been added.</td></tr>}</tbody></table>}
         {!employee && activeTab === "gm" && <div className="covers">{db.gamesLibrary.map((game) => <div className="cover" key={game.t}><GameCover title={game.t} w={150} /><b>{game.t}</b><small>{game.g} · {game.p}P · rated {game.r} · on {game.n} consoles</small></div>)}
@@ -53,7 +53,7 @@ export default function Inventory() {
         {activeTab === "cf" && <table><thead><tr><th>Product</th><th className="r">Price</th><th className="r">In stock</th><th>Status</th>{!employee && <th className="r">Adjust stock</th>}</tr></thead>
           <tbody>{db.cafeStock.map((item) => <tr key={item.n}><td><b>{item.n}</b></td><td className="r">{money(item.price)}</td><td className="r">{item.q}</td>
             <td><span className={"badge " + (item.q < item.min ? "low" : "live")}>{item.q < item.min ? `Reorder (min ${item.min})` : "OK"}</span></td>
-            {!employee && <td className="r"><span className="qty"><button disabled={item.q === 0} onClick={() => { if (adjustCafeStock(item.n, -1)) say("Cafe stock updated"); }}>−</button><button onClick={() => { if (adjustCafeStock(item.n, 6)) say("Cafe stock updated"); }}>+6</button></span></td>}</tr>)}
+            {!employee && <td className="r"><span className="qty"><button disabled={item.q === 0} onClick={async () => { if (await adjustCafeStock(item.n, -1)) say("Cafe stock updated"); }}>−</button><button onClick={async () => { if (await adjustCafeStock(item.n, 6)) say("Cafe stock updated"); }}>+6</button></span></td>}</tr>)}
             {!db.cafeStock.length && <tr><td colSpan={employee ? "4" : "5"} className="empty">No cafe stock has been added.</td></tr>}</tbody></table>}
       </div>
 

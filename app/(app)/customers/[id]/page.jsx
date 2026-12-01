@@ -13,8 +13,8 @@ export default function Customer() {
   const c = db.customers.find((x) => x.id === +id);
   if (!c) return <><Link className="back" href="/customers">← Customers</Link><div className="panel pad">This customer was not found. Go back to the list and pick another.</div></>;
   const member = isActiveMember(c), admin = db.user.role === "admin";
-  const confirmMembership = () => {
-    if (renewMembership(c.id)) {
+  const confirmMembership = async () => {
+    if (await renewMembership(c.id)) {
       setMembershipConfirm(false);
       say(member ? "Membership renewed for 30 days" : "Membership activated for 30 days");
     } else say("Unable to update membership");
@@ -58,7 +58,7 @@ export default function Customer() {
         </div>
         <div className="callout">Active members can top up their wallet. Renewing an active membership extends it from its current expiry date.</div>
       </Modal>}
-      {rf && <Modal title="Request refund" onClose={() => setRf(false)} foot={<><button className="btn" onClick={() => setRf(false)}>Cancel</button><button className="btn primary" disabled={!(+amt > 0 && +amt <= c.balance) || !why.trim()} onClick={() => { requestRefund(c.id, +amt, why.trim()); setRf(false); setAmt(""); setWhy(""); say("Refund sent to admin for approval"); }}>Send for approval</button></>}>
+      {rf && <Modal title="Request refund" onClose={() => setRf(false)} foot={<><button className="btn" onClick={() => setRf(false)}>Cancel</button><button className="btn primary" disabled={!(+amt > 0 && +amt <= c.balance) || !why.trim()} onClick={async () => { const result = await requestRefund(c.id, +amt, why.trim()); if (!result) return say("Unable to submit refund request"); setRf(false); setAmt(""); setWhy(""); say("Refund sent to admin for approval"); }}>Send for approval</button></>}>
         <label>Amount (Rs, up to {money(c.balance)})<input type="number" value={amt} onChange={(e) => setAmt(e.target.value)} /></label>
         <label>Reason<input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why is this refund needed?" /></label>
       </Modal>}

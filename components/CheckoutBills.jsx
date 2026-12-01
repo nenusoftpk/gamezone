@@ -20,10 +20,11 @@ export default function CheckoutBills() {
   const walletApplied = selectedBill && customer ? Math.min(customer.balance, selectedBill.due) : 0;
   const toCollect = selectedBill ? selectedBill.due - walletApplied : 0;
 
-  const completeCheckout = () => {
+  const completeCheckout = async () => {
     if (!selectedBill) return;
     const deferred = toCollect > 0 && method === "Customer credit";
-    if (!checkoutSession(selectedBill.id, method, reference, deferred)) {
+    const result = await checkoutSession(selectedBill.id, method, reference, deferred);
+    if (!result) {
       say("Unable to complete checkout");
       return;
     }
@@ -32,10 +33,10 @@ export default function CheckoutBills() {
       t: Date.now(),
       name: customer?.name || "Walk-in",
       what: deferred ? "Customer loan" : "Session checkout",
-      detail: `${selectedBill.station} · ${selectedBill.game} · Wallet ${money(walletApplied)} · ${deferred ? `Loan recorded ${money(toCollect)}` : `Collected ${money(toCollect)}`}`,
+      detail: `${selectedBill.station} · ${selectedBill.game} · Wallet ${money(result.wallet)} · ${deferred ? `Loan recorded ${money(result.collected)}` : `Collected ${money(result.collected)}`}`,
       method: deferred ? "Customer credit" : toCollect ? method : "Wallet",
       ref: toCollect && !deferred ? reference.trim() : "",
-      balance: Math.max(0, (customer?.balance || 0) - walletApplied),
+      balance: Math.max(0, (customer?.balance || 0) - result.wallet),
       by: db.user.name,
     });
     setCheckoutId(null);

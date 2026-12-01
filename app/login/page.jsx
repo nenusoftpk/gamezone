@@ -7,7 +7,7 @@ import { HOME, useStore } from "@/lib/store";
 import { BrandLogo, Icon, Modal } from "@/components/ui";
 
 export default function Login() {
-  const { db, authenticate, login, resourcesError } = useStore(), router = useRouter();
+  const { db, login, resourcesError } = useStore(), router = useRouter();
   const [fp, setFp] = useState(false), [u, setU] = useState(""), [p, setP] = useState(""), [show, setShow] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const [demoCredentials, setDemoCredentials] = useState(null), [demoError, setDemoError] = useState("");
   useEffect(() => {
@@ -43,28 +43,27 @@ export default function Login() {
         if (!response.ok) return setErr(result.error || "Superadmin sign in failed.");
         acc = result.account;
       } else {
-        const isDemoEmployee = demoCredentials?.employee
-          && username.trim().toLowerCase() === demoCredentials.employee.username.toLowerCase()
-          && password === demoCredentials.employee.password;
-        if (isDemoEmployee) {
-          acc = db?.accounts.find((account) => account.role === "employee" && account.active
-            && db.employees.some((employee) => employee.id === account.employeeId && employee.on));
-          if (!acc) return setErr("No active employee account is available for demo sign-in.");
+        const branchResponse = await fetch("/api/auth/branch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        let branchResult;
+        try { branchResult = await branchResponse.json(); } catch { return setErr("The branch sign-in service returned an invalid response."); }
+        if (branchResponse.ok) {
+          acc = branchResult.account;
+        } else if (branchResponse.status === 401) {
+          const adminResponse = await fetch("/api/auth/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password }),
+          });
+          let adminResult;
+          try { adminResult = await adminResponse.json(); } catch { return setErr("The admin sign-in service returned an invalid response."); }
+          if (!adminResponse.ok) return setErr(adminResult.error || branchResult.error || "Username or password is incorrect.");
+          acc = adminResult.account;
         } else {
-          const localAccount = authenticate(username, password);
-          if (localAccount?.role === "employee" || localAccount?.role === "customer") {
-            acc = localAccount;
-          } else {
-            const response = await fetch("/api/auth/admin", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ username, password }),
-            });
-            const result = await response.json();
-            if (response.status === 404 && localAccount?.role === "admin") acc = localAccount;
-            else if (!response.ok) return setErr(result.error || "Username or password is incorrect. Check both and try again.");
-            else acc = result.account;
-          }
+          return setErr(branchResult.error || "Branch sign-in failed.");
         }
       }
       await login(acc);

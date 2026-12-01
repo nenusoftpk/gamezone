@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import PlatformData from "@/lib/models/PlatformData";
 import { connectToDatabase } from "@/lib/mongodb";
+import { createBranchToken, getBranchAuthSecret, setBranchCookie } from "@/lib/branch-session";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,9 @@ export async function POST(request) {
     }
     const tenant = platform.data.tenants.find((entry) => entry.id === account.tenantId && entry.on);
     if (!tenant || !account.active) return NextResponse.json({ error: "This branch account is inactive." }, { status: 403 });
-    return NextResponse.json({
+    const secret = getBranchAuthSecret();
+    const token = await createBranchToken({ id: account.id, role: "admin", tenantId: account.tenantId, name: account.name }, secret);
+    const response = NextResponse.json({
       account: {
         id: account.id,
         username: account.username,
@@ -37,6 +40,8 @@ export async function POST(request) {
         active: true,
       },
     });
+    setBranchCookie(response, token);
+    return response;
   } catch (error) {
     console.error("Branch admin login failed:", error?.name || "UnknownError");
     return NextResponse.json({ error: "Branch sign-in is unavailable. Check MongoDB and try again." }, { status: 503 });

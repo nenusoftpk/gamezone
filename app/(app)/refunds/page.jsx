@@ -5,7 +5,10 @@ import { PageHead } from "@/components/ui";
 export default function Refunds() {
   const { db, decideRefund, say } = useStore();
   if (!db) return null;
-  const set = (id, st) => { decideRefund(id, st); say(st === "approved" ? "Refund approved and credited to the wallet" : "Refund rejected"); };
+  const set = async (id, st) => {
+    if (!await decideRefund(id, st)) return say("Unable to update this refund");
+    say(st === "approved" ? "Refund approved and credited to the wallet" : "Refund rejected");
+  };
   const pend = db.refunds.filter((x) => x.st === "pending");
   return (
     <>

@@ -24,7 +24,7 @@ export default function RefundRequests() {
           <label>Amount (Rs)<input type="number" value={amt} onChange={(e) => setAmt(e.target.value)} /></label>
           <label>Reason<input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. Console froze" /></label>
           {amt && cu && +amt > cu.balance && <div className="callout warn">This is more than the wallet balance ({money(cu.balance)}).</div>}
-          <button className="btn primary full lg" disabled={!ok} onClick={() => { requestRefund(+c, +amt, why.trim()); setAmt(""); setWhy(""); say("Refund sent to admin for approval"); }}>Send for approval</button>
+          <button className="btn primary full lg" disabled={!ok} onClick={async () => { if (!await requestRefund(+c, +amt, why.trim())) return say("Unable to submit refund request"); setAmt(""); setWhy(""); say("Refund sent to admin for approval"); }}>Send for approval</button>
         </section>
       </div>
     </>

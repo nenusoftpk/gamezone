@@ -37,8 +37,8 @@ export default function Expenses() {
 
       {open && <Modal title="Record expense" onClose={reset} foot={<>
         <button className="btn" onClick={reset}>Cancel</button>
-        <button className="btn primary" disabled={!description.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0} onClick={() => {
-          if (addExpense(category, description.trim(), Number(amount))) { reset(); say("Expense recorded"); }
+        <button className="btn primary" disabled={!description.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0} onClick={async () => {
+          if (await addExpense(category, description.trim(), Number(amount))) { reset(); say("Expense recorded"); }
           else say("Unable to record expense");
         }}>Save expense</button>
       </>}>

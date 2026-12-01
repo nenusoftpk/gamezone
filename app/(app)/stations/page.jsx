@@ -18,8 +18,8 @@ export default function Stations() {
   const admin = db.user.role === "admin";
   const validRates = [form.perMinute, form.per30Minutes, form.perHour]
     .every((rate) => rate !== "" && Number.isFinite(Number(rate)) && Number(rate) > 0);
-  const saveStation = () => {
-    if (!addStation(form.name, form.room, form.model, asRates(form))) {
+  const saveStation = async () => {
+    if (!await addStation(form.name, form.room, form.model, asRates(form))) {
       say("Unable to add station. Check the details and use a unique name.");
       return;
     }
@@ -27,8 +27,8 @@ export default function Stations() {
     setForm(EMPTY_FORM);
     say("Station added");
   };
-  const saveRates = () => {
-    if (!setStation(editing.id, {
+  const saveRates = async () => {
+    if (!await setStation(editing.id, {
       ratePerMinute: Number(form.perMinute),
       ratePer30Minutes: Number(form.per30Minutes),
       ratePerHour: Number(form.perHour),
@@ -76,8 +76,8 @@ export default function Stations() {
             <td className="r">{money(station.ratePerMinute ?? RATES[station.plan] / 60)}</td>
             <td className="r">{money(station.ratePer30Minutes ?? RATES[station.plan] / 2)}</td>
             <td className="r">{money(station.ratePerHour ?? RATES[station.plan])}</td>
-            <td><button className={"switch" + (station.status === "ok" ? " on" : "")} disabled={!!station.active || !admin} onClick={() => {
-              if (setStation(station.id, { status: station.status === "ok" ? "maintenance" : "ok" })) say("Station status updated");
+            <td><button className={"switch" + (station.status === "ok" ? " on" : "")} disabled={!!station.active || !admin} onClick={async () => {
+              if (await setStation(station.id, { status: station.status === "ok" ? "maintenance" : "ok" })) say("Station status updated");
               else say("Unable to update station status");
             }} aria-label={`Toggle ${station.name}`} title={station.active ? "End the running session first" : ""} /></td>
             {admin && <td className="r"><button className="btn sm" onClick={() => openRates(station)}>Edit rates</button></td>}

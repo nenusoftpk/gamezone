@@ -13,16 +13,16 @@ export default function Employees() {
 
   const employees = db.employees.filter((employee) => employee.tenantId === db.user.tenantId);
   const accountFor = (employee) => db.accounts.find((account) => account.employeeId === employee.id);
-  const create = () => {
+  const create = async () => {
     if (db.accounts.some((account) => account.username.toLowerCase() === form.username.trim().toLowerCase())) return setError("That username is already in use.");
     if (form.password.length < 8) return setError("Password must be at least 8 characters.");
-    createEmployee({ ...form, name: form.name.trim(), username: form.username.trim() });
+    if (!await createEmployee({ ...form, name: form.name.trim(), username: form.username.trim() })) return setError("Unable to create employee account.");
     setAdd(false); setForm(EMPTY_EMPLOYEE); setError(""); say("Employee account created");
   };
-  const savePassword = () => {
+  const savePassword = async () => {
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     if (password !== confirm) return setError("Passwords do not match.");
-    const result = setAccountPassword(accountFor(resetting)?.id, password);
+    const result = await setAccountPassword(accountFor(resetting)?.id, password);
     if (result) return setError(result);
     setResetting(null); setPassword(""); setConfirm(""); setError(""); say("Employee password changed");
   };
@@ -35,7 +35,7 @@ export default function Employees() {
         <thead><tr><th>Employee</th><th>Username</th><th>Role</th><th>Shift</th><th className="r">Refund limit</th><th>Active</th><th /></tr></thead>
         <tbody>{employees.map((employee) => (
           <tr key={employee.id}><td><div className="cell"><Avatar name={employee.name} />{employee.name}</div></td><td>{accountFor(employee)?.username || "—"}</td><td>{employee.role}</td><td>{employee.shift}</td><td className="r">{money(employee.limit)}</td>
-            <td><button className={"switch" + (employee.on ? " on" : "")} onClick={() => toggleEmployee(employee.id)} aria-label={`Toggle ${employee.name}`} /></td>
+            <td><button className={"switch" + (employee.on ? " on" : "")} onClick={async () => { if (!await toggleEmployee(employee.id)) setError("Unable to update employee account."); }} aria-label={`Toggle ${employee.name}`} /></td>
             <td className="r"><button className="btn sm" onClick={() => { setResetting(employee); setError(""); }}>Change password</button></td></tr>
         ))}</tbody>
       </table></div>

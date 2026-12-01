@@ -45,8 +45,8 @@ export default function Loans() {
 
       {activeCredit && <Modal title="Record customer payment" onClose={() => setRepayId(null)} foot={<>
         <button className="btn" onClick={() => setRepayId(null)}>Cancel</button>
-        <button className="btn primary" disabled={!Number.isFinite(Number(repayAmount)) || Number(repayAmount) <= 0 || Number(repayAmount) > activeCredit.amount - activeCredit.paid || (method !== "Cash" && !repayRef.trim())} onClick={() => {
-          if (repayCustomerCredit(activeCredit.id, Number(repayAmount), method, repayRef)) { setRepayId(null); setRepayRef(""); say("Customer payment recorded"); }
+        <button className="btn primary" disabled={!Number.isFinite(Number(repayAmount)) || Number(repayAmount) <= 0 || Number(repayAmount) > activeCredit.amount - activeCredit.paid || (method !== "Cash" && !repayRef.trim())} onClick={async () => {
+          if (await repayCustomerCredit(activeCredit.id, Number(repayAmount), method, repayRef)) { setRepayId(null); setRepayRef(""); say("Customer payment recorded"); }
           else say("Unable to record customer payment");
         }}>Save payment</button>
       </>}>

@@ -21,23 +21,23 @@ export default function Customers() {
     setEditName(customer.name);
     setEditPhone(customer.phone === "—" ? "" : customer.phone);
   };
-  const saveEdit = () => {
-    if (updateCustomer(editing.id, editName.trim(), editPhone.trim())) {
+  const saveEdit = async () => {
+    if (await updateCustomer(editing.id, editName.trim(), editPhone.trim())) {
       setEditing(null);
       say("Customer updated");
     } else say("Unable to update customer");
   };
-  const removeCustomer = () => {
-    if (deleteCustomer(deleting.id)) {
+  const removeCustomer = async () => {
+    if (await deleteCustomer(deleting.id)) {
       setDeleting(null);
       say("Customer and linked records deleted");
     } else say("Unable to delete customer");
   };
-  const confirmMembership = () => {
+  const confirmMembership = async () => {
     const customer = db.customers.find((entry) => entry.id === membershipFor?.id);
     if (!customer) return say("Customer could not be found");
     const active = isActiveMember(customer);
-    if (renewMembership(customer.id)) {
+    if (await renewMembership(customer.id)) {
       setMembershipFor(null);
       say(active ? "Membership renewed for 30 days" : "Membership activated for 30 days");
     } else say("Unable to update membership");
@@ -94,7 +94,7 @@ export default function Customers() {
         </div>
         <div className="callout">Active members can top up their wallet. Renewing an active membership extends it from its current expiry date.</div>
       </Modal>}
-      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim() || !customerCredentials(p)} onClick={() => { const credentials = customerCredentials(p); addCustomer(n.trim(), p); setCreatedCredentials(credentials ? { name: n.trim(), ...credentials } : null); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
+      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim() || !customerCredentials(p)} onClick={async () => { const result = await addCustomer(n.trim(), p); if (!result) return say("Unable to save customer. Check the name and phone number."); setCreatedCredentials({ name: n.trim(), ...result.credentials }); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
         <label>Full name<input value={n} onChange={(e) => setN(e.target.value)} /></label>
         <label>Phone<input value={p} placeholder="03XX-XXXXXXX" onChange={(e) => setP(e.target.value)} /></label>
         {customerCredentials(p) && <div className="callout">

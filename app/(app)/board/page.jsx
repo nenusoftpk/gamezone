@@ -47,7 +47,7 @@ function Card({ s, now, db, onStart, onEnd, onTop, onMove, onEditCustomer }) {
       )}
       <div className="st-foot">
         {s.status !== "ok" ? null : !a ? <button className="btn primary full" onClick={() => onStart(s)}>Start session</button> : <>
-          <button className="btn" onClick={() => pause(s.id)}><Icon n={a.pausedAt ? "play" : "pause"} size={15} />{a.pausedAt ? "Resume" : "Pause"}</button>
+          <button className="btn" onClick={() => { void pause(s.id); }}><Icon n={a.pausedAt ? "play" : "pause"} size={15} />{a.pausedAt ? "Resume" : "Pause"}</button>
           {isActiveMember(c, now) && <button className="btn" onClick={() => onTop(c.id)}><Icon n="plus" size={15} />Top-up</button>}
           {onEditCustomer && <button className="btn" onClick={() => onEditCustomer(s)}>Edit customer</button>}
           <button className="btn" onClick={() => onMove(s)}>Move</button>
@@ -79,6 +79,12 @@ export default function Board() {
     setCustomerFor(station);
     setCustomerId(String(station.active.customerId));
   };
+  const openStart = (station) => {
+    if (!db.customers.length) return say("Add a customer before starting a session.");
+    const game = db.gamesLibrary[0];
+    setStartFor(station);
+    setForm({ c: db.customers[0].id, g: game?.t || GAMES[0], p: defaultPlayerCount(game), rateUnit: "minute" });
+  };
   const today = new Date(now).toDateString();
   const todaySessions = db.sessions.filter((session) => new Date(session.t).toDateString() === today);
   const todayPlay = todaySessions.reduce((sum, session) => sum + session.amount, 0);
@@ -108,10 +114,10 @@ export default function Board() {
         </div>
       </section>}
       <div className="tabs">{[["all", "All stations"], ["live", "Playing"], ["free", "Available"]].map(([k, l]) => <button key={k} className={f === k ? "on" : ""} onClick={() => setF(k)}>{l}</button>)}</div>
-      <div className="stations">{list.map((s) => <Card key={s.id} s={s} now={now} db={db} onStart={(x) => { const game = db.gamesLibrary[0]; setStartFor(x); setForm({ c: db.customers[0].id, g: game?.t || GAMES[0], p: defaultPlayerCount(game), rateUnit: "minute" }); }} onEnd={setEndFor} onTop={setTop} onMove={(x) => { setMv(x); setTo(freeSt[0]?.id || ""); }} onEditCustomer={canEditCustomer ? openCustomerEdit : null} />)}</div>
+      <div className="stations">{list.map((s) => <Card key={s.id} s={s} now={now} db={db} onStart={openStart} onEnd={setEndFor} onTop={setTop} onMove={(x) => { setMv(x); setTo(freeSt[0]?.id || ""); }} onEditCustomer={canEditCustomer ? openCustomerEdit : null} />)}</div>
 
       {startFor && <Modal title={`Start session · ${startFor.name}`} onClose={() => setStartFor(null)}
-        foot={<><button className="btn" onClick={() => setStartFor(null)}>Cancel</button><button className="btn primary" disabled={!canStart} onClick={() => { start(startFor.id, +form.c, form.g, +form.p, "wallet", form.rateUnit); setStartFor(null); say("Session started"); }}>Start session</button></>}>
+        foot={<><button className="btn" onClick={() => setStartFor(null)}>Cancel</button><button className="btn primary" disabled={!canStart} onClick={async () => { if (!await start(startFor.id, +form.c, form.g, +form.p, "wallet", form.rateUnit)) return say("Unable to start session"); setStartFor(null); say("Session started"); }}>Start session</button></>}>
         <label>Customer<select value={form.c} onChange={(e) => setForm({ ...form, c: e.target.value })}>{db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} · {isActiveMember(c, now) ? "Member" : "Regular"} · {money(c.balance)}</option>)}</select></label>
         <label>Game<select value={form.g} onChange={(e) => {
           const game = db.gamesLibrary.find((entry) => entry.t === e.target.value);
@@ -129,14 +135,14 @@ export default function Board() {
       </Modal>}
 
       {mv && <Modal title={`Move session from ${mv.name}`} onClose={() => setMv(null)}
-        foot={<><button className="btn" onClick={() => setMv(null)}>Cancel</button><button className="btn primary" disabled={!to} onClick={() => { move(mv.id, +to); setMv(null); say("Session moved. The original rate is kept."); }}>Move session</button></>}>
+        foot={<><button className="btn" onClick={() => setMv(null)}>Cancel</button><button className="btn primary" disabled={!to} onClick={async () => { if (!await move(mv.id, +to)) return say("Unable to move session"); setMv(null); say("Session moved. The original rate is kept."); }}>Move session</button></>}>
         {freeSt.length ? <label>New station<select value={to} onChange={(e) => setTo(e.target.value)}>{freeSt.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.room}</option>)}</select></label> : <div className="callout warn">No free station right now.</div>}
         <p className="muted" style={{ marginTop: 12 }}>The timer and the charge continue without a break.</p>
       </Modal>}
 
       {customerFor && <Modal title={`Edit customer · ${customerFor.name}`} onClose={() => setCustomerFor(null)}
-        foot={<><button className="btn" onClick={() => setCustomerFor(null)}>Cancel</button><button className="btn primary" disabled={!customerId || Number(customerId) === customerFor.active.customerId} onClick={() => {
-          if (editActiveCustomer(customerFor.id, Number(customerId))) {
+        foot={<><button className="btn" onClick={() => setCustomerFor(null)}>Cancel</button><button className="btn primary" disabled={!customerId || Number(customerId) === customerFor.active.customerId} onClick={async () => {
+          if (await editActiveCustomer(customerFor.id, Number(customerId))) {
             setCustomerFor(null);
             say("Session customer updated");
           } else say("Unable to update session customer");
@@ -147,7 +153,7 @@ export default function Board() {
 
       {endFor && (() => { const a = endFor.active, c = db.customers.find((x) => x.id === a.customerId), t = Math.round(cost(a, now)), walletUsed = Math.min(c.balance, t), due = t - walletUsed; return (
         <Modal title={`End session · ${endFor.name}`} onClose={() => setEndFor(null)}
-          foot={<><button className="btn" onClick={() => setEndFor(null)}>Keep playing</button><button className="btn danger" onClick={() => { end(endFor.id); setEndFor(null); say(due ? "Session ended; bill is ready for checkout" : `Settled ${money(t)} from wallet`); }}>End session</button></>}>
+          foot={<><button className="btn" onClick={() => setEndFor(null)}>Keep playing</button><button className="btn danger" onClick={async () => { const result = await end(endFor.id); if (!result) return say("Unable to end session"); setEndFor(null); say(result.due ? "Session ended; bill is ready for checkout" : `Settled ${money(result.amount)} from wallet`); }}>End session</button></>}>
           <div className="receipt">
             <div><span>Player</span><b>{c.name}</b></div><div><span>Duration</span><b>{clock(elapsed(a, now))}</b></div>
             <div><span>Rate</span><b>{a.rateUnit === "hour" ? `${money(a.ratePerHour ?? a.rate)}/hour` : a.rateUnit === "half_hour" ? `${money(a.ratePer30Minutes ?? a.rate / 2)}/30 min` : `${money(a.ratePerMinute ?? a.rate / 60)}/min`}</b></div><div><span>Play bill</span><b>{money(t)}</b></div>

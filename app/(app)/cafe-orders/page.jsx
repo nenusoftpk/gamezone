@@ -22,9 +22,9 @@ export default function CafeOrders() {
     }
     return { ...current, [name]: quantity };
   });
-  const submit = () => {
+  const submit = async () => {
     const lines = items.map((item) => ({ name: item.n, quantity: cart[item.n] }));
-    if (!placeCafeOrder(lines, customerId ? Number(customerId) : null, method, ref)) {
+    if (!await placeCafeOrder(lines, customerId ? Number(customerId) : null, method, ref)) {
       say("Unable to place order. Check available stock and payment details.");
       return;
     }

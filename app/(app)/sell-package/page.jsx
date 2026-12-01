@@ -6,13 +6,15 @@ import { PageHead } from "@/components/ui";
 import Receipt from "@/components/Receipt";
 
 export default function Sell() {
-  const { db, sellPackage, nextNo, say } = useStore();
+  const { db, sellPackage, say } = useStore();
   const [c, setC] = useState(0), [m, setM] = useState("Cash"), [rc, setRc] = useState(null);
   if (!db) return null;
-  const sell = (k) => {
-    const cu = db.customers.find((x) => x.id === +c), no = nextNo(), credit = Math.round((k.min / 60) * RATES.Standard);
-    sellPackage(+c, k, m, no); say(`${k.n} sold`);
-    setRc({ no, t: Date.now(), name: cu.name, what: k.n, detail: `Paid ${money(k.price)} · wallet +${money(credit)}`, method: m, ref: "", balance: cu.balance + credit, by: db.user.name });
+  const sell = async (k) => {
+    const cu = db.customers.find((x) => x.id === +c);
+    const result = await sellPackage(+c, k, m);
+    if (!result) return say("Unable to sell package. Check customer and payment details.");
+    say(`${k.n} sold`);
+    setRc({ no: result.no, t: Date.now(), name: cu.name, what: k.n, detail: `Paid ${money(k.price)} · wallet +${money(result.credit)}`, method: m, ref: "", balance: cu.balance + result.credit, by: db.user.name });
   };
   return (
     <>
