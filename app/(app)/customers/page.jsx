@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useStore, money, dateStr, isActiveMember, DAY, MEMBERSHIP_DAYS } from "@/lib/store";
+import { useStore, money, dateStr, isActiveMember, DAY, MEMBERSHIP_DAYS, customerCredentials } from "@/lib/store";
 import { Avatar, Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
 
@@ -10,6 +10,7 @@ export default function Customers() {
   const [q, setQ] = useState(""), [top, setTop] = useState(null), [add, setAdd] = useState(false), [n, setN] = useState(""), [p, setP] = useState("");
   const [editing, setEditing] = useState(null), [editName, setEditName] = useState(""), [editPhone, setEditPhone] = useState("");
   const [deleting, setDeleting] = useState(null), [membershipFor, setMembershipFor] = useState(null);
+  const [createdCredentials, setCreatedCredentials] = useState(null);
   if (!db) return null;
   const admin = db.user.role === "admin";
   const rows = db.customers.filter((c) => (c.name + c.phone).toLowerCase().includes(q.toLowerCase()));
@@ -93,9 +94,22 @@ export default function Customers() {
         </div>
         <div className="callout">Active members can top up their wallet. Renewing an active membership extends it from its current expiry date.</div>
       </Modal>}
-      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim()} onClick={() => { addCustomer(n.trim(), p); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
+      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim() || !customerCredentials(p)} onClick={() => { const credentials = customerCredentials(p); addCustomer(n.trim(), p); setCreatedCredentials(credentials ? { name: n.trim(), ...credentials } : null); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
         <label>Full name<input value={n} onChange={(e) => setN(e.target.value)} /></label>
         <label>Phone<input value={p} placeholder="03XX-XXXXXXX" onChange={(e) => setP(e.target.value)} /></label>
+        {customerCredentials(p) && <div className="callout">
+          <b>Generated login details</b>
+          <div className="line"><span>Username</span><b>{customerCredentials(p).username}</b></div>
+          <div className="line"><span>Password</span><b>{customerCredentials(p).password}</b></div>
+        </div>}
+      </Modal>}
+      {createdCredentials && <Modal title="Customer credentials" onClose={() => setCreatedCredentials(null)} foot={<button className="btn primary" onClick={() => setCreatedCredentials(null)}>Done</button>}>
+        <p><b>{createdCredentials.name}</b> was created successfully.</p>
+        <div className="receipt">
+          <div><span>Username</span><b>{createdCredentials.username}</b></div>
+          <div><span>Password</span><b>{createdCredentials.password}</b></div>
+        </div>
+        <div className="callout">The username is the full phone number and the password is its last four digits.</div>
       </Modal>}
       {editing && <Modal title="Edit customer" onClose={() => setEditing(null)} foot={<><button className="btn" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary" disabled={!editName.trim()} onClick={saveEdit}>Save changes</button></>}>
         <label>Full name<input value={editName} onChange={(event) => setEditName(event.target.value)} /></label>

@@ -34,6 +34,11 @@ export default function Customer() {
         <div className="kpi"><span>Total played</span><b>{money(spent)}</b><small>Across all sessions</small></div>
         <div className="kpi"><span>Sessions</span><b>{ses.length}</b><small>{ses.reduce((a, s) => a + s.minutes, 0)} minutes</small></div>
       </div>
+      {c.username && c.password && <div className="panel pad">
+        <h3>Customer login details</h3>
+        <div className="line"><span>Username</span><b>{c.username}</b></div>
+        <div className="line"><span>Password</span><b>{c.password}</b></div>
+      </div>}
       <div className="panel"><table>
         <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="r">Amount</th></tr></thead>
         <tbody>{led.map((l) => <tr key={l.id}><td>{dateStr(l.t)} · {timeStr(l.t)}</td><td><span className={"badge " + kind[l.type][1]}>{kind[l.type][0]}</span></td>

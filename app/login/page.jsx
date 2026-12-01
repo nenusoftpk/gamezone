@@ -52,7 +52,7 @@ export default function Login() {
           if (!acc) return setErr("No active employee account is available for demo sign-in.");
         } else {
           const localAccount = authenticate(username, password);
-          if (localAccount?.role === "employee") {
+          if (localAccount?.role === "employee" || localAccount?.role === "customer") {
             acc = localAccount;
           } else {
             const response = await fetch("/api/auth/admin", {

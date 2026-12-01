@@ -46,7 +46,13 @@ export const cost = (a, now) => {
 };
 export const timeStr = (t) => new Date(t).toLocaleTimeString("en-PK", { hour: "2-digit", minute: "2-digit" });
 export const dateStr = (t) => new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-export const HOME = { employee: "/board", admin: "/dashboard", superadmin: "/platform" };
+export const HOME = { employee: "/board", admin: "/dashboard", superadmin: "/platform", customer: "/customer-dashboard" };
+
+export const customerCredentials = (phone) => {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length < 4) return null;
+  return { username: digits, password: digits.slice(-4) };
+};
 
 const seed = () => {
   const t = Date.now();
@@ -126,6 +132,13 @@ const initialAccounts = (tenants) => [
 
 const hydrate = (stored) => {
   const d = stored || seed();
+  d.customers?.forEach((customer) => {
+    const credentials = customerCredentials(customer.phone);
+    if (credentials) {
+      customer.username = credentials.username;
+      customer.password = credentials.password;
+    }
+  });
   if (!d.resources) d.resources = { mobileUrl: "", desktopUrl: "", videos: [] };
   if (!Array.isArray(d.resources.videos)) d.resources.videos = [];
   if (typeof d.resources.mobileUrl !== "string") d.resources.mobileUrl = "";
@@ -180,6 +193,10 @@ const hydrate = (stored) => {
   if (d.user && !d.user.id) {
     const account = d.accounts.find((x) => x.role === d.user.role && (x.role !== "admin" || x.tenantId === d.tenants?.[0]?.id));
     if (account) d.user = { id: account.id, role: account.role, name: account.name, tenantId: account.tenantId };
+  }
+  if (d.user?.role === "customer" && d.user.customerId === undefined) {
+    const customer = d.customers.find((entry) => entry.name === d.user.name);
+    if (customer) d.user.customerId = customer.id;
   }
   return d;
 };
@@ -278,7 +295,11 @@ export function StoreProvider({ children }) {
   const nextNo = () => "R-" + (1001 + (db?.ledger.length || 0));
   const authenticate = (username, password) => {
     const account = db?.accounts.find((x) => x.username.toLowerCase() === username.trim().toLowerCase() && x.password === password && x.active);
-    if (!account) return null;
+    if (!account) {
+      const customer = db?.customers.find((entry) => entry.username === username.trim().replace(/\D/g, "") && entry.password === password);
+      if (!customer) return null;
+      return { id: customer.id, username: customer.username, role: "customer", name: customer.name, customerId: customer.id, active: true };
+    }
     if (account.role === "admin" && !db.tenants.find((x) => x.id === account.tenantId && x.on)) return null;
     if (account.role === "employee" && !db.employees.find((x) => x.id === account.employeeId && x.on)) return null;
     return account;
@@ -370,6 +391,7 @@ export function StoreProvider({ children }) {
           role: account.role,
           name: account.name,
           tenantId: account.tenantId === undefined ? undefined : String(account.tenantId),
+          customerId: account.role === "customer" ? account.customerId : undefined,
         };
         return d;
       });
@@ -400,7 +422,12 @@ export function StoreProvider({ children }) {
       d.ledger.unshift({ id: "L" + Date.now(), no, t: Date.now(), customerId, type: "package", amount: credit, paid: pkg.price, method, ref: pkg.n, by: who(d) });
       log(d, "Package sale", `${pkg.n} sold to ${cust(d, customerId).name} for Rs ${pkg.price}`); return d;
     }),
-    addCustomer: (name, phone) => up((d) => { d.customers.push({ id: Date.now(), name, phone: phone || "—", balance: 0 }); log(d, "New customer", name); return d; }),
+    addCustomer: (name, phone) => up((d) => {
+      const credentials = customerCredentials(phone);
+      d.customers.push({ id: Date.now(), name, phone: phone || "—", balance: 0, ...(credentials || {}) });
+      log(d, "New customer", name);
+      return d;
+    }),
     renewMembership: (id) => {
       const customer = db?.customers.find((entry) => entry.id === id);
       if (db?.user?.role !== "admin" || !customer) return false;
@@ -420,8 +447,16 @@ export function StoreProvider({ children }) {
         const entry = cust(d, id);
         if (!entry) return d;
         const previousName = entry.name;
+        const credentials = customerCredentials(phone);
         entry.name = name.trim();
         entry.phone = phone?.trim() || "—";
+        if (credentials) {
+          entry.username = credentials.username;
+          entry.password = credentials.password;
+        } else {
+          delete entry.username;
+          delete entry.password;
+        }
         log(d, "Customer updated", `${previousName} → ${entry.name}`);
         return d;
       });

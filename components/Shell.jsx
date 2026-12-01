@@ -6,6 +6,9 @@ import { useStore, HOME } from "@/lib/store";
 import { Icon, Avatar, BrandLogo, TableEnhancer } from "@/components/ui";
 
 const NAV = {
+  customer: [
+    ["Customer", [["/customer-dashboard", "My dashboard", "chart"]]],
+  ],
   employee: [
     ["Counter", [["/board", "Live board", "board"], ["/customers", "Customers", "users"], ["/cash", "Cash collection", "wallet"], ["/cafe-orders", "Cafe orders", "box"], ["/inventory", "Cafe inventory", "box"], ["/refund-requests", "Refund requests", "undo"], ["/history", "Game history", "clock"]]],
     ["Finance", [["/revenue", "Revenue", "chart"], ["/loans", "Customer loans", "wallet"], ["/expenses", "Employee expenses", "file"]]],
