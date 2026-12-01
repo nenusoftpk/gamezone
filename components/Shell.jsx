@@ -10,11 +10,11 @@ const NAV = {
     ["Customer", [["/customer-dashboard", "My dashboard", "chart"]]],
   ],
   employee: [
-    ["Counter", [["/board", "Live board", "board"], ["/customers", "Customers", "users"], ["/cash", "Cash collection", "wallet"], ["/cafe-orders", "Cafe orders", "box"], ["/inventory", "Cafe inventory", "box"], ["/refund-requests", "Refund requests", "undo"], ["/history", "Game history", "clock"]]],
+    ["Counter", [["/board", "Live board", "board"], ["/checkout", "Bills to check out", "file"], ["/customers", "Customers", "users"], ["/cash", "Cash collection", "wallet"], ["/cafe-orders", "Cafe orders", "box"], ["/inventory", "Cafe inventory", "box"], ["/refund-requests", "Refund requests", "undo"], ["/history", "Game history", "clock"]]],
     ["Finance", [["/revenue", "Revenue", "chart"], ["/loans", "Customer loans", "wallet"], ["/expenses", "Employee expenses", "file"]]],
   ],
   admin: [
-    ["Overview", [["/dashboard", "Dashboard", "chart"], ["/board", "Live board", "board"], ["/customers", "Customers", "users"]]],
+    ["Overview", [["/dashboard", "Dashboard", "chart"], ["/board", "Live board", "board"], ["/checkout", "Bills to check out", "file"], ["/customers", "Customers", "users"]]],
     ["Money", [["/cash", "Cash collection", "wallet"], ["/revenue", "Revenue", "chart"], ["/loans", "Customer loans", "wallet"], ["/expenses", "Admin expenses", "file"], ["/reports", "Reports", "file"], ["/refunds", "Refunds", "undo"], ["/history", "Game history", "clock"]]],
     ["Setup", [["/stations", "Stations & rates", "grid"], ["/packages", "Packages", "box"], ["/inventory", "Inventory", "box"], ["/cafe-orders", "Cafe orders", "box"], ["/employees", "Employees", "users"], ["/audit", "Audit log", "shield"], ["/settings", "Settings", "gear"], ["/account", "Change password", "shield"]]],
   ],

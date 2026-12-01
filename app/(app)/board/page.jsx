@@ -1,9 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
-import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, isActiveMember, MEMBER_DISCOUNT, dateStr, timeStr } from "@/lib/store";
+import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, isActiveMember, MEMBER_DISCOUNT } from "@/lib/store";
 import { Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
-import Receipt from "@/components/Receipt";
 import { Banner, ConsoleMini, GameCover } from "@/components/Art";
 
 const playerOptions = (supported) => {
@@ -59,11 +59,9 @@ function Card({ s, now, db, onStart, onEnd, onTop, onMove, onEditCustomer }) {
 }
 
 export default function Board() {
-  const { db, start, end, move, editActiveCustomer, checkoutSession, say } = useStore(), now = useNow();
+  const { db, start, end, move, editActiveCustomer, say } = useStore(), now = useNow();
   const [f, setF] = useState("all"), [startFor, setStartFor] = useState(null), [endFor, setEndFor] = useState(null), [top, setTop] = useState(null), [mv, setMv] = useState(null), [to, setTo] = useState("");
   const [customerFor, setCustomerFor] = useState(null), [customerId, setCustomerId] = useState("");
-  const [checkoutId, setCheckoutId] = useState(null), [checkoutMethod, setCheckoutMethod] = useState("Cash"), [checkoutRef, setCheckoutRef] = useState("");
-  const [checkoutReceipt, setCheckoutReceipt] = useState(null);
   const [form, setForm] = useState({ c: 0, g: GAMES[0], p: 2, rateUnit: "minute" });
   if (!db) return null;
   const mine = db.user.role === "employee", canCheckOut = mine || db.user.role === "admin";
@@ -90,10 +88,6 @@ export default function Board() {
     .reduce((sum, station) => sum + Math.round(cost(station.active, now)), 0);
   const pendingBills = db.sessions.filter((session) => session.due > 0 && !session.creditId);
   const pendingTotal = pendingBills.reduce((sum, session) => sum + session.due, 0);
-  const checkoutBill = db.sessions.find((session) => session.id === checkoutId);
-  const checkoutCustomer = checkoutBill && db.customers.find((customer) => customer.id === checkoutBill.customerId);
-  const checkoutWalletApplied = checkoutBill && checkoutCustomer ? Math.min(checkoutCustomer.balance, checkoutBill.due) : 0;
-  const checkoutToCollect = checkoutBill ? checkoutBill.due - checkoutWalletApplied : 0;
   return (
     <>
       <Banner title={`Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, ${db.user.name.split(" ")[0]}`} sub="Here is how the floor looks right now." stats={[["Playing", live], ["Available", free], ["Wallet balances held", money(db.customers.reduce((a, c) => a + c.balance, 0))]]} />
@@ -108,16 +102,10 @@ export default function Board() {
           <div className="kpi"><span>{mine ? "Your collections today" : "Collected today"}</span><b>{money(todayCollected)}</b><small>Top-ups, packages, checkouts, loan repayments and cafe orders</small></div>
           <div className="kpi"><span>Due at checkout</span><b>{money(pendingTotal)}</b><small>{pendingBills.length} unpaid session bills</small></div>
         </div>
-        <h3 style={{ marginTop: 12 }}>Bills to check out</h3>
-        <div className="panel" style={{ marginTop: 10 }}><table>
-          <thead><tr><th>Date</th><th>Customer</th><th>Station · game</th><th className="r">Play bill</th><th className="r">Due</th><th /></tr></thead>
-          <tbody>{pendingBills.map((session) => <tr key={session.id}>
-            <td>{dateStr(session.t)} · {timeStr(session.t)}</td><td><b>{db.customers.find((customer) => customer.id === session.customerId)?.name || "Walk-in"}</b></td>
-            <td>{session.station} · {session.game}</td><td className="r">{money(session.amount)}</td><td className="r"><b>{money(session.due)}</b></td>
-            <td className="r"><button className="btn primary sm" onClick={() => { setCheckoutId(session.id); setCheckoutMethod("Cash"); setCheckoutRef(""); }}>Checkout bill</button></td>
-          </tr>)}
-            {!pendingBills.length && <tr><td colSpan="6" className="empty">No session bills are waiting for checkout.</td></tr>}</tbody>
-        </table></div>
+        <div className="checkout-board-link">
+          <p>Unpaid session bills need to be settled before they’re closed.</p>
+          <Link className="btn primary" href="/checkout"><Icon n="file" size={16} />Review bills to check out</Link>
+        </div>
       </section>}
       <div className="tabs">{[["all", "All stations"], ["live", "Playing"], ["free", "Available"]].map(([k, l]) => <button key={k} className={f === k ? "on" : ""} onClick={() => setF(k)}>{l}</button>)}</div>
       <div className="stations">{list.map((s) => <Card key={s.id} s={s} now={now} db={db} onStart={(x) => { const game = db.gamesLibrary[0]; setStartFor(x); setForm({ c: db.customers[0].id, g: game?.t || GAMES[0], p: defaultPlayerCount(game), rateUnit: "minute" }); }} onEnd={setEndFor} onTop={setTop} onMove={(x) => { setMv(x); setTo(freeSt[0]?.id || ""); }} onEditCustomer={canEditCustomer ? openCustomerEdit : null} />)}</div>
@@ -167,28 +155,6 @@ export default function Board() {
             <div className="total"><span>Wallet after</span><b>{money(c.balance - walletUsed)}</b></div>
           </div>
         </Modal>); })()}
-      {checkoutBill && <Modal title="Checkout bill" onClose={() => setCheckoutId(null)} foot={<><button className="btn" onClick={() => setCheckoutId(null)}>Cancel</button><button className="btn primary" disabled={checkoutBill.due <= 0 || (checkoutToCollect > 0 && checkoutMethod !== "Cash" && checkoutMethod !== "Customer credit" && !checkoutRef.trim())} onClick={() => {
-        const deferred = checkoutToCollect > 0 && checkoutMethod === "Customer credit";
-        if (checkoutSession(checkoutBill.id, checkoutMethod, checkoutRef, deferred)) {
-          setCheckoutReceipt({ no: `B-${checkoutBill.id}`, t: Date.now(), name: checkoutCustomer?.name || "Walk-in", what: deferred ? "Customer loan" : "Session checkout", detail: `${checkoutBill.station} · ${checkoutBill.game} · Wallet ${money(checkoutWalletApplied)} · ${deferred ? `Loan recorded ${money(checkoutToCollect)}` : `Collected ${money(checkoutToCollect)}`}`, method: deferred ? "Customer credit" : checkoutToCollect ? checkoutMethod : "Wallet", ref: checkoutToCollect && !deferred ? checkoutRef.trim() : "", balance: Math.max(0, (checkoutCustomer?.balance || 0) - checkoutWalletApplied), by: db.user.name });
-          setCheckoutId(null); say(deferred ? "Customer loan recorded" : "Checkout payment recorded");
-        } else say("Unable to complete checkout");
-      }}>{checkoutToCollect ? checkoutMethod === "Customer credit" ? `Convert ${money(checkoutToCollect)} to loan` : `Collect ${money(checkoutToCollect)}` : "Complete checkout"}</button></>}>
-        <div className="receipt">
-          <div><span>Customer</span><b>{db.customers.find((customer) => customer.id === checkoutBill.customerId)?.name || "Walk-in"}</b></div>
-          <div><span>Station · game</span><b>{checkoutBill.station} · {checkoutBill.game}</b></div>
-          <div><span>Play bill</span><b>{money(checkoutBill.amount)}</b></div>
-          <div><span>Previously paid</span><b>{money(checkoutBill.paid)}</b></div>
-          <div><span>Wallet applied now</span><b>{money(checkoutWalletApplied)}</b></div>
-          <div className="total"><span>{checkoutToCollect ? "Collect now" : "Wallet covers remaining bill"}</span><b>{money(checkoutToCollect || checkoutWalletApplied)}</b></div>
-        </div>
-        {checkoutToCollect > 0 && <>
-          <label>Payment method<select value={checkoutMethod} onChange={(e) => setCheckoutMethod(e.target.value)}>{["Cash", "Easypaisa", "JazzCash", "Bank transfer"].map((method) => <option key={method}>{method}</option>)}<option value="Customer credit">Convert to customer loan</option></select></label>
-          {checkoutMethod !== "Cash" && checkoutMethod !== "Customer credit" && <label>Transaction reference<input value={checkoutRef} onChange={(e) => setCheckoutRef(e.target.value)} placeholder="Enter transaction reference" /></label>}
-          {checkoutMethod === "Customer credit" && <div className="callout warn">The remaining amount will be added to this customer’s loan balance.</div>}
-        </>}
-      </Modal>}
-      {checkoutReceipt && <Receipt r={checkoutReceipt} onClose={() => setCheckoutReceipt(null)} />}
       {top !== null && <TopUp initial={top} onClose={() => setTop(null)} />}
     </>
   );
