@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useStore, money } from "@/lib/store";
-import { PageHead } from "@/components/ui";
+import { Icon, PageHead } from "@/components/ui";
 
 export default function Reports() {
   const { db, say } = useStore(), [tab, setTab] = useState("station");
@@ -35,7 +35,7 @@ export default function Reports() {
   return (
     <>
       <PageHead title="Reports" sub="Session revenue, top-ups and cafe stock are reported separately"><button className="btn" onClick={csv}>Export CSV</button></PageHead>
-      <div className="tabs">{[["station", "By station"], ["game", "By game"], ["method", "Top-ups by method"], ["emp", "Top-ups by employee"], ["checkoutMethod", "Checkout by method"], ["checkoutEmployee", "Checkout by employee"], ["cafe", "Cafe stock"]].map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs report-tabs" role="group" aria-label="Report views">{[["station", "By station", "grid"], ["game", "By game", "desktop"], ["method", "Top-ups by method", "wallet"], ["emp", "Top-ups by employee", "users"], ["checkoutMethod", "Checkout by method", "file"], ["checkoutEmployee", "Checkout by employee", "users"], ["cafe", "Cafe stock", "box"]].map(([k, label, icon]) => <button key={k} type="button" className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}><span className="report-tab-icon"><Icon n={icon} size={16} /></span><span>{label}</span></button>)}</div>
       <div className="panel">{tab === "cafe" ? <table>
         <thead><tr><th>Product</th><th className="r">In stock</th><th className="r">Reorder at</th><th className="r">Selling price</th><th>Status</th></tr></thead>
         <tbody>{db.cafeStock.length ? <>
