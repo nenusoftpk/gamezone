@@ -37,5 +37,7 @@ Superadmins can create, update, and delete plans; a plan cannot be deleted while
 
 The Employee and Admin demo buttons use `DEMO_EMPLOYEE_USERNAME`, `DEMO_EMPLOYEE_PASSWORD`, `DEMO_ADMIN_USERNAME`, and `DEMO_ADMIN_PASSWORD` from the server environment. These credentials are returned to the public login page to support the demo buttons, so configure demo-only credentials and do not use real staff credentials.
 
+In development, the first sign-in with either configured demo account creates a `Gaming Zone Demo` tenant in MongoDB with sample branch data and working admin and employee accounts. Seeding is idempotent and does not replace existing platform or branch records. In production, demo seeding is disabled unless `DEMO_SEED_ENABLED=true` is explicitly set. Use unique demo-only credentials before enabling demo access publicly.
+
 ## Backend data and commands
 MongoDB stores platform records and each tenant's branch workspace. Branch actions are sent to authenticated `/api/branch/commands` endpoints, validated against the current branch version, and saved with optimistic concurrency. Session billing is calculated on the server using the same rules as the live timer display. Configure a reachable MongoDB instance and a random `AUTH_SECRET` of at least 32 characters before running the app.

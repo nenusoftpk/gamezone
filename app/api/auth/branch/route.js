@@ -4,6 +4,7 @@ import BranchData from "@/lib/models/BranchData";
 import PlatformData from "@/lib/models/PlatformData";
 import { connectToDatabase } from "@/lib/mongodb";
 import { createBranchToken, getBranchAuthSecret, setBranchCookie } from "@/lib/branch-session";
+import { seedDemoTenantForLogin } from "@/lib/demo-tenant-seeder";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,7 @@ export async function POST(request) {
   }
   try {
     await connectToDatabase();
+    await seedDemoTenantForLogin(credentials.username, credentials.password);
     const platform = await PlatformData.findOne({ key: "primary" }).lean();
     if (!platform) return fail("Branch accounts are not initialized yet.", 404);
     const username = credentials.username.trim().toLowerCase();

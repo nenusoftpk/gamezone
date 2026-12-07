@@ -127,7 +127,6 @@ export default function Login() {
               {demoCredentials?.admin && <button type="button" className="chip" disabled={busy || !db} onClick={loginAsDemoAdmin}>{busy ? "Signing in…" : "Admin demo login"}</button>}
             </div>
             {demoError && <small className="callout warn" role="alert">{demoError}</small>}
-            <small className="muted">Demo only: passwords are stored in this browser, not on a secure authentication server.</small>
           </div>
         </form>
       </section>
