@@ -16,7 +16,7 @@ npm run build && npm start
 - Separate `loans`, `expenses`, and `revenue` pages keep customer credit, operating costs, and earned game/cafe sales distinct; admin and employee expenses are stored in separate ledgers
 - Employees and admins can record expenses, convert unpaid session checkouts to customer loans, repay loans, and place paid cafe orders; employee cafe stock is read-only
 - Admin inventory manages equipment, games and cafe stock
-- `lib/store.jsx` client state and billing logic; branch operational data is stored in MongoDB and synchronized for staff/customer views. 30-minute rates include 5 minutes grace, hourly rates include 10 minutes grace, and subsequent blocks are charged in 30-minute increments; each session keeps its starting rates
+- `lib/store.jsx` client state and billing logic; branch operational data, including configurable prepaid packages, is stored in MongoDB and synchronized for staff/customer views. Admins can create, edit, activate, deactivate, and delete packages; package sales use the branch's saved package price and credit settings. 30-minute rates include 5 minutes grace, hourly rates include 10 minutes grace, and subsequent blocks are charged in 30-minute increments; each session keeps its starting rates
 - `components/` Shell, Modal/Icons, TopUp
 
 ## Superadmin authentication (MongoDB)

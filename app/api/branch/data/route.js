@@ -1,25 +1,48 @@
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import { PKG0 } from "@/lib/data";
 import BranchData from "@/lib/models/BranchData";
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 
 export const runtime = "nodejs";
 
-const ARRAY_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
+const ARRAY_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
 const fail = (error, status = 400) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 const digits = (value) => String(value || "").replace(/\D/g, "");
 const publicData = (data) => ({
   ...data,
+  packages: Array.isArray(data.packages) ? data.packages : PKG0.map((pack) => ({ ...pack })),
   customers: data.customers.map(({ password, passwordHash, ...customer }) => customer),
   accounts: data.accounts.map(({ password, passwordHash, ...account }) => account),
 });
 
 async function normalizeData(input, session) {
-  if (!input || typeof input !== "object" || ARRAY_KEYS.some((key) => !Array.isArray(input[key]) || input[key].length > 50000)) {
+  if (!input || typeof input !== "object" || ARRAY_KEYS.some((key) => {
+    if (key === "packages" && input[key] === undefined) return false;
+    return !Array.isArray(input[key]) || input[key].length > 50000;
+  })) {
     return { error: "Branch data is incomplete or too large to initialize." };
   }
-  const data = Object.fromEntries(ARRAY_KEYS.map((key) => [key, input[key]]));
+  const data = Object.fromEntries(ARRAY_KEYS.map((key) => [
+    key,
+    key === "packages" && input[key] === undefined ? PKG0.map((pack) => ({ ...pack })) : input[key],
+  ]));
+  const packageIds = new Set();
+  const packageNames = new Set();
+  for (const pack of data.packages) {
+    const name = typeof pack?.n === "string" ? pack.n.trim() : "";
+    if (!pack || typeof pack.id !== "string" || !pack.id || !name || name.length > 80
+      || !Number.isInteger(pack.min) || pack.min < 1 || pack.min > 10080
+      || !Number.isFinite(pack.price) || pack.price <= 0
+      || !Number.isInteger(pack.days) || pack.days < 1 || pack.days > 3650
+      || typeof pack.on !== "boolean" || packageIds.has(pack.id) || packageNames.has(name.toLowerCase())) {
+      return { error: "A package record contains invalid values." };
+    }
+    pack.n = name;
+    packageIds.add(pack.id);
+    packageNames.add(name.toLowerCase());
+  }
   const customerPhones = new Set();
   const customers = [];
   for (const customer of data.customers) {

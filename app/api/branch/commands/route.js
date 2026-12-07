@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { PKG0 } from "@/lib/data";
 import { cost, customerRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/lib/billing";
@@ -28,6 +28,7 @@ const nextReceiptNo = (data) => {
 const newNumericId = () => Date.now() * 1000 + randomInt(1000);
 const validAmount = (value) => Number.isFinite(value) && value > 0;
 const validMethod = (method, ref) => METHODS.includes(method) && (method === "Cash" || (typeof ref === "string" && !!ref.trim()));
+const defaultPackages = () => PKG0.map((pack) => ({ ...pack }));
 
 export async function POST(request) {
   const auth = await getBranchSession(request, ["admin", "employee"]);
@@ -52,6 +53,7 @@ export async function POST(request) {
     }
 
     const data = branch.data;
+    if (!Array.isArray(data.packages)) data.packages = defaultPackages();
     const payload = body.payload;
     const role = auth.session.role;
     const admin = role === "admin";
@@ -80,7 +82,8 @@ export async function POST(request) {
       }
       case "package.sell": {
         const target = customer(payload.customerId);
-        const pack = PKG0.find((entry) => entry.n === payload.packageName && entry.on);
+        const pack = data.packages.find((entry) => entry.id === payload.packageId && entry.on)
+          || (!payload.packageId && data.packages.find((entry) => entry.n === payload.packageName && entry.on));
         if (!target || !pack || !METHODS.includes(payload.method)) return fail("Choose a valid customer, active package, and payment method.");
         const amount = Math.round((pack.min / 60) * RATES.Standard);
         const no = nextReceiptNo(data);
@@ -88,6 +91,50 @@ export async function POST(request) {
         data.ledger.unshift({ id: `L${now}`, no, t: now, customerId: target.id, type: "package", amount, paid: pack.price, method: payload.method, ref: pack.n, by: actor });
         log("Package sale", `${pack.n} sold to ${target.name} for Rs ${pack.price}`);
         result = { no, credit: amount, package: pack };
+        break;
+      }
+      case "package.create": {
+        if (!admin) return fail("Only a branch admin can manage packages.", 403);
+        const name = typeof payload.name === "string" ? payload.name.trim() : "";
+        const minutes = Number(payload.minutes), price = Number(payload.price), days = Number(payload.days);
+        if (!name || name.length > 80 || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080
+          || !validAmount(price) || !Number.isInteger(days) || days < 1 || days > 3650
+          || data.packages.some((entry) => typeof entry.n === "string" && entry.n.toLowerCase() === name.toLowerCase())) {
+          return fail("Enter a unique package name, valid play time, price, and validity period.");
+        }
+        data.packages.push({ id: randomUUID(), n: name, min: minutes, price, days, on: true });
+        log("Package created", `${name} · ${minutes} minutes · Rs ${price}`);
+        break;
+      }
+      case "package.update": {
+        if (!admin) return fail("Only a branch admin can manage packages.", 403);
+        const pack = data.packages.find((entry) => entry.id === payload.packageId);
+        const patch = payload.patch;
+        const name = typeof patch?.name === "string" ? patch.name.trim() : "";
+        const minutes = Number(patch?.minutes), price = Number(patch?.price), days = Number(patch?.days);
+        if (!pack || !name || name.length > 80 || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080
+          || !validAmount(price) || !Number.isInteger(days) || days < 1 || days > 3650
+          || data.packages.some((entry) => entry.id !== pack.id && typeof entry.n === "string" && entry.n.toLowerCase() === name.toLowerCase())) {
+          return fail("Enter valid package details and a unique name.");
+        }
+        Object.assign(pack, { n: name, min: minutes, price, days });
+        log("Package updated", `${name} · ${minutes} minutes · Rs ${price}`);
+        break;
+      }
+      case "package.toggle": {
+        if (!admin) return fail("Only a branch admin can manage packages.", 403);
+        const pack = data.packages.find((entry) => entry.id === payload.packageId);
+        if (!pack) return fail("Package could not be found.", 404);
+        pack.on = !pack.on;
+        log(pack.on ? "Package activated" : "Package deactivated", pack.n);
+        break;
+      }
+      case "package.delete": {
+        if (!admin) return fail("Only a branch admin can manage packages.", 403);
+        const index = data.packages.findIndex((entry) => entry.id === payload.packageId);
+        if (index < 0) return fail("Package could not be found.", 404);
+        const [pack] = data.packages.splice(index, 1);
+        log("Package deleted", pack.n);
         break;
       }
       case "customer.create": {

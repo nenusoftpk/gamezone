@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { PKG0 } from "@/lib/data";
 import { useStore, money, RATES } from "@/lib/store";
 import { PageHead } from "@/components/ui";
 import Receipt from "@/components/Receipt";
@@ -13,8 +12,9 @@ export default function Sell() {
     const cu = db.customers.find((x) => x.id === +c);
     const result = await sellPackage(+c, k, m);
     if (!result) return say("Unable to sell package. Check customer and payment details.");
-    say(`${k.n} sold`);
-    setRc({ no: result.no, t: Date.now(), name: cu.name, what: k.n, detail: `Paid ${money(k.price)} · wallet +${money(result.credit)}`, method: m, ref: "", balance: cu.balance + result.credit, by: db.user.name });
+    const sold = result.package || k;
+    say(`${sold.n} sold`);
+    setRc({ no: result.no, t: Date.now(), name: cu.name, what: sold.n, detail: `Paid ${money(sold.price)} · wallet +${money(result.credit)}`, method: m, ref: "", balance: cu.balance + result.credit, by: db.user.name });
   };
   return (
     <>
@@ -23,8 +23,8 @@ export default function Sell() {
         <label>Customer<select value={c} onChange={(e) => setC(e.target.value)}>{db.customers.map((x) => <option key={x.id} value={x.id}>{x.name} · {money(x.balance)}</option>)}</select></label>
         <label>Payment method<select value={m} onChange={(e) => setM(e.target.value)}>{["Cash", "Easypaisa", "JazzCash", "Bank transfer"].map((x) => <option key={x}>{x}</option>)}</select></label>
       </div>
-      <div className="cards3">{PKG0.filter((k) => k.on).map((k) => (
-        <div className="pk" key={k.n}><h3>{k.n}</h3><div className="big">{money(k.price)}</div>
+      <div className="cards3">{(db.packages || []).filter((k) => k.on).map((k) => (
+        <div className="pk" key={k.id || k.n}><h3>{k.n}</h3><div className="big">{money(k.price)}</div>
           <small>{k.min / 60 >= 1 ? `${k.min / 60} hour${k.min > 60 ? "s" : ""}` : `${k.min} minutes`} of play · wallet +{money(Math.round((k.min / 60) * RATES.Standard))}</small>
           <small>Valid {k.days} day{k.days > 1 ? "s" : ""}</small>
           <button className="btn primary" style={{ marginTop: 10 }} onClick={() => sell(k)}>Sell to customer</button></div>))}</div>

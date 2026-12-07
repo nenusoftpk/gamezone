@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { AUDIT, EMP, EQUIP0, GAMES_LIB, REF0, STOCK0 } from "@/lib/data";
+import { AUDIT, EMP, EQUIP0, GAMES_LIB, PKG0, REF0, STOCK0 } from "@/lib/data";
 import { getDemoVideoSource, isSecureWebUrl } from "@/lib/resources";
 import { DAY, MIN, stationRates } from "@/lib/billing";
 
@@ -21,12 +21,12 @@ export const customerCredentials = (phone) => {
   return { username: digits, password: digits.slice(-4) };
 };
 
-const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
+const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
 const branchPayload = (data) => Object.fromEntries(BRANCH_DATA_KEYS.map((key) => [
   key,
   key === "accounts"
     ? (data?.accounts || []).filter((account) => account.role === "employee")
-    : data?.[key] || [],
+    : data?.[key] || (key === "packages" ? PKG0.map((pack) => ({ ...pack })) : []),
 ]));
 const initialBranchPayload = (data, account) => {
   const knownAdmins = [
@@ -118,6 +118,7 @@ const seed = () => {
     ledger: [tp(1, 20, 0, 1000, "Cash"), tp(2, 95, 2, 2000, "Easypaisa"), tp(3, 210, 4, 1000, "JazzCash"), tp(4, 300, 3, 500, "Cash", "Zain Abbas")],
     equipment: EQUIP0.map((item) => ({ ...item })),
     gamesLibrary: GAMES_LIB.map((game) => ({ ...game })),
+    packages: PKG0.map((pack) => ({ ...pack })),
     cafeStock: STOCK0.map((item) => ({ ...item })),
     cafeOrders: [],
     refunds: REF0.map((r) => ({ id: r.id, customerId: ids[r.who] ?? null, amt: r.amt, why: r.why, by: r.by, st: r.st, t: r.t })),
@@ -524,7 +525,11 @@ export function StoreProvider({ children }) {
       up((data) => { data.user = null; return data; });
     },
     topUp: (customerId, amount, method, ref) => runBranchCommand("wallet.topup", { customerId, amount, method, ref }),
-    sellPackage: (customerId, pkg, method) => runBranchCommand("package.sell", { customerId, packageName: pkg.n, method }),
+    sellPackage: (customerId, pkg, method) => runBranchCommand("package.sell", { customerId, packageId: pkg.id, method }),
+    createPackage: (form) => runBranchCommand("package.create", form),
+    updatePackage: (packageId, patch) => runBranchCommand("package.update", { packageId, patch }),
+    togglePackage: (packageId) => runBranchCommand("package.toggle", { packageId }),
+    deletePackage: (packageId) => runBranchCommand("package.delete", { packageId }),
     addCustomer: (name, phone) => runBranchCommand("customer.create", { name, phone }),
     renewMembership: (customerId) => runBranchCommand("customer.membership.renew", { customerId }),
     updateCustomer: (customerId, name, phone) => runBranchCommand("customer.update", { customerId, name, phone }),
