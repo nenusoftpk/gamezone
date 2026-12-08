@@ -5269,6 +5269,102 @@ body {
   text-align: right
 }
 
+.cash-handover-panel {
+  margin-bottom: 18px;
+  padding: 21px;
+  border-radius: 16px
+}
+
+.cash-handover-list {
+  display: grid
+}
+
+.cash-handover-row {
+  display: grid;
+  grid-template-columns: 38px minmax(130px, 1fr) minmax(110px, .75fr) minmax(115px, .75fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 65px;
+  padding: 9px 3px;
+  border-top: 1px solid #eff1f6
+}
+
+.cash-handover-icon,
+.cash-handover-confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #e8f7f2;
+  color: #16856f
+}
+
+.cash-handover-person,
+.cash-handover-recipient,
+.cash-handover-time {
+  display: grid;
+  gap: 4px;
+  min-width: 0
+}
+
+.cash-handover-person b,
+.cash-handover-recipient b,
+.cash-handover-time b {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-handover-person span,
+.cash-handover-recipient small,
+.cash-handover-time span {
+  overflow: hidden;
+  color: var(--mu);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-handover-row>strong {
+  color: #16856f;
+  font-size: 12px;
+  white-space: nowrap
+}
+
+.cash-handover-confirm {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 10px 4px 14px;
+  text-align: center
+}
+
+.cash-handover-confirm-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px
+}
+
+.cash-handover-confirm>small {
+  color: var(--mu);
+  font-size: 12px
+}
+
+.cash-handover-confirm>strong {
+  color: #16856f;
+  font: 600 28px Sora, Inter, sans-serif
+}
+
+.cash-handover-confirm>p {
+  max-width: 360px;
+  margin: 0;
+  color: var(--mu);
+  font-size: 12px;
+  line-height: 1.55
+}
+
 @media(max-width:1050px) {
   .cash-overview {
     grid-template-columns: repeat(2, minmax(0, 1fr))
@@ -5279,6 +5375,14 @@ body {
   }
 
   .cash-activity-time {
+    display: none
+  }
+
+  .cash-handover-row {
+    grid-template-columns: 38px minmax(130px, 1fr) minmax(110px, .75fr) auto
+  }
+
+  .cash-handover-time {
     display: none
   }
 }
@@ -5314,7 +5418,8 @@ body {
   }
 
   .cash-method-panel,
-  .cash-activity-panel {
+  .cash-activity-panel,
+  .cash-handover-panel {
     padding: 15px
   }
 
@@ -5350,5 +5455,31 @@ body {
 
   .cash-activity-main b {
     max-width: 160px
+  }
+
+  .cash-handover-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 11px 0
+  }
+
+  .cash-handover-icon {
+    width: 32px;
+    height: 32px
+  }
+
+  .cash-handover-recipient {
+    display: none
+  }
+
+  .cash-handover-person {
+    grid-column: 2;
+    grid-row: 1
+  }
+
+  .cash-handover-row>strong {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start
   }
 }

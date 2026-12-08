@@ -21,7 +21,7 @@ export const customerCredentials = (phone) => {
   return { username: digits, password: digits.slice(-4) };
 };
 
-const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"];
+const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"];
 const branchPayload = (data) => Object.fromEntries(BRANCH_DATA_KEYS.map((key) => [
   key,
   key === "accounts"
@@ -37,7 +37,7 @@ const initialBranchPayload = (data, account) => {
     && String(entry.tenantId) === String(account.tenantId));
   if (isLegacyBranch) return branchPayload(data);
   const fresh = branchPayload(seed());
-  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "audit", "expenses", "customerCredits"]) {
+  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"]) {
     fresh[key] = [];
   }
   fresh.stations = fresh.stations.map((station) => ({ ...station, active: null }));
@@ -170,6 +170,7 @@ const hydrate = (stored) => {
   if (typeof d.resources.desktopUrl !== "string") d.resources.desktopUrl = "";
   if (!d.expenses) d.expenses = [];
   if (!d.customerCredits) d.customerCredits = [];
+  if (!Array.isArray(d.cashHandovers)) d.cashHandovers = [];
   if (!d.equipment) d.equipment = EQUIP0.map((item) => ({ ...item }));
   if (!d.gamesLibrary) d.gamesLibrary = GAMES_LIB.map((game) => ({ ...game }));
   if (!d.cafeStock) d.cafeStock = STOCK0.map((item) => ({ ...item }));
@@ -551,6 +552,7 @@ export function StoreProvider({ children }) {
     requestRefund: (customerId, amount, why) => runBranchCommand("refund.request", { customerId, amount, why }),
     decideRefund: (refundId, status) => runBranchCommand("refund.decide", { refundId, status }),
     closeShift: (openingFloat, counted) => runBranchCommand("shift.close", { openingFloat, counted }),
+    handoverCash: (entryIds) => runBranchCommand("cash.handover", { entryIds }),
     addStation: (name, room, model, rates) => runBranchCommand("station.create", { name, room, model, rates }),
     setStation: (stationId, patch) => runBranchCommand("station.update", { stationId, patch }),
     createEmployee: (form) => runBranchCommand("employee.create", form),

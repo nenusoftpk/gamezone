@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { PKG0 } from "@/lib/data";
 import { cost, customerRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/lib/billing";
+import { cashCollectionAmount, getUnhandedCashEntries } from "@/lib/cash-handover";
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import BranchData from "@/lib/models/BranchData";
@@ -15,6 +16,7 @@ const sameId = (left, right) => String(left) === String(right);
 const digits = (value) => String(value || "").replace(/\D/g, "");
 const publicData = (data) => ({
   ...data,
+  cashHandovers: Array.isArray(data.cashHandovers) ? data.cashHandovers : [],
   customers: data.customers.map(({ password, passwordHash, ...customer }) => customer),
   accounts: data.accounts.map(({ password, passwordHash, ...account }) => account),
 });
@@ -462,6 +464,37 @@ export async function POST(request) {
         data.shifts.unshift({ id: newNumericId(), by: actor, t: now, expected, counted });
         log("Shift closed", `Expected Rs ${expected}, counted Rs ${counted}`);
         result = { expected, counted, difference: counted - expected };
+        break;
+      }
+      case "cash.handover": {
+        if (!Array.isArray(data.cashHandovers)) data.cashHandovers = [];
+        const requestedIds = payload.entryIds;
+        if (!Array.isArray(requestedIds) || !requestedIds.length || requestedIds.length > 50000
+          || requestedIds.some((id) => typeof id !== "string" || !id || id.length > 200)
+          || new Set(requestedIds).size !== requestedIds.length) {
+          return fail("Choose valid cash entries to hand over.");
+        }
+        const availableCollections = getUnhandedCashEntries(data.ledger, data.cashHandovers, { role, name: actor });
+        const requestedSet = new Set(requestedIds);
+        const collections = availableCollections.filter((entry) => requestedSet.has(String(entry.id)));
+        const amount = collections.reduce((sum, entry) => sum + cashCollectionAmount(entry), 0);
+        if (collections.length !== requestedSet.size || !Number.isFinite(amount) || amount <= 0) {
+          return fail("Cash records changed before handover. Refresh the page and try again.", 409);
+        }
+        const recipient = admin ? "Branch safe" : "Branch admin";
+        const handover = {
+          id: newNumericId(),
+          by: actor,
+          role,
+          employeeId: auth.session.employeeId || null,
+          recipient,
+          amount,
+          entryIds: collections.map((entry) => String(entry.id)),
+          t: now,
+        };
+        data.cashHandovers.unshift(handover);
+        log("Cash handover", `Rs ${amount.toLocaleString()} · ${actor} to ${recipient}`);
+        result = { handoverId: handover.id, amount, recipient };
         break;
       }
       case "employee.create": {
