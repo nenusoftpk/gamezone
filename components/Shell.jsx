@@ -27,10 +27,10 @@ export default function Shell({ children }) {
   const role = db?.user?.role;
   const allowed = role && NAV[role].some(([, ls]) => ls.some(([h]) => path === h || path.startsWith(h + "/")));
   useEffect(() => {
-    if (!db) return;
+    if (!authReady || !db) return;
     if (!db.user) router.replace("/login");
     else if (!allowed) router.replace(HOME[role]); // role guard
-  }, [db, allowed, role, router]);
+  }, [authReady, db, allowed, role, router]);
   useEffect(() => {
     if (!drawerOpen) return;
     const previousOverflow = document.body.style.overflow;

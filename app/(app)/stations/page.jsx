@@ -11,8 +11,8 @@ const asRates = (form) => ({
 });
 
 export default function Stations() {
-  const { db, addStation, setStation, say } = useStore();
-  const [adding, setAdding] = useState(false), [editing, setEditing] = useState(null), [form, setForm] = useState(EMPTY_FORM);
+  const { db, addStation, setStation, deleteStation, say } = useStore();
+  const [adding, setAdding] = useState(false), [editing, setEditing] = useState(null), [deleting, setDeleting] = useState(null), [busy, setBusy] = useState(false), [form, setForm] = useState(EMPTY_FORM);
   if (!db) return null;
 
   const admin = db.user.role === "admin";
@@ -40,6 +40,20 @@ export default function Stations() {
     setForm(EMPTY_FORM);
     say("Station rates updated for future sessions");
   };
+  const confirmDelete = async () => {
+    if (!deleting || busy) return;
+    setBusy(true);
+    try {
+      if (!await deleteStation(deleting.id)) {
+        say("Unable to delete station. Check its status and try again.");
+        return;
+      }
+      setDeleting(null);
+      say("Station deleted");
+    } finally {
+      setBusy(false);
+    }
+  };
   const openRates = (station) => {
     setForm({
       ...EMPTY_FORM,
@@ -55,7 +69,14 @@ export default function Stations() {
       {adding && <>
         <label>Station name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
         <label>Room<input value={form.room} onChange={(event) => setForm({ ...form, room: event.target.value })} /></label>
-        <label>Model<input value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} /></label>
+        <label>Model / type<input list="station-model-options" placeholder="Choose or enter a model" value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} />
+          <datalist id="station-model-options">
+            <option value="PS5" />
+            <option value="PS4" />
+            <option value="PC" />
+            <option value="VR" />
+          </datalist>
+        </label>
       </>}
       <label>Per-minute rate (Rs)<input type="number" min="0.01" step="0.01" value={form.perMinute} onChange={(event) => setForm({ ...form, perMinute: event.target.value })} /></label>
       <label>30-minute rate (Rs)<input type="number" min="0.01" step="0.01" value={form.per30Minutes} onChange={(event) => setForm({ ...form, per30Minutes: event.target.value })} /></label>
@@ -80,13 +101,23 @@ export default function Stations() {
               if (await setStation(station.id, { status: station.status === "ok" ? "maintenance" : "ok" })) say("Station status updated");
               else say("Unable to update station status");
             }} aria-label={`Toggle ${station.name}`} title={station.active ? "End the running session first" : ""} /></td>
-            {admin && <td className="r"><button className="btn sm" onClick={() => openRates(station)}>Edit rates</button></td>}
+            {admin && <td className="r">
+              <button className="btn sm" onClick={() => openRates(station)}>Edit rates</button>{" "}
+              <button className="btn sm danger" disabled={!!station.active} title={station.active ? "End the running session first" : "Delete station"} onClick={() => setDeleting(station)}>Delete</button>
+            </td>}
           </tr>
         ))}</tbody>
       </table></div>
 
       {adding && <Modal title="Add station" onClose={closeModal} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn primary" disabled={!form.name.trim() || !form.room.trim() || !form.model.trim() || !validRates} onClick={saveStation}>Add station</button></>}>{fields}</Modal>}
       {editing && <Modal title={`Edit rates · ${editing.name}`} onClose={closeModal} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn primary" disabled={!validRates} onClick={saveRates}>Save rates</button></>}>{fields}</Modal>}
+      {deleting && <Modal title={`Delete ${deleting.name}?`} onClose={() => !busy && setDeleting(null)} foot={<>
+        <button className="btn" disabled={busy} onClick={() => setDeleting(null)}>Cancel</button>
+        <button className="btn danger" disabled={busy} onClick={confirmDelete}>{busy ? "Deleting…" : "Delete station"}</button>
+      </>}>
+        <p>This permanently removes the station from the active station list. Past session records remain.</p>
+        <div className="callout warn">Stations with an active session cannot be deleted.</div>
+      </Modal>}
     </>
   );
 }

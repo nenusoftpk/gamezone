@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, isActiveMember, MEMBER_DISCOUNT } from "@/lib/store";
 import { Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
-import { Banner, ConsoleMini, GameCover } from "@/components/Art";
+import { Banner, GameCover, StationImage } from "@/components/Art";
 
 const playerOptions = (supported) => {
   const counts = String(supported || "").match(/\d+/g)?.map(Number) || [];
@@ -43,7 +43,7 @@ function Card({ s, now, db, onStart, onEnd, onTop, onMove, onEditCustomer }) {
           {state === "due" && <div className="callout warn" style={{ marginTop: 10 }}>Wallet is empty. Ask for a top-up or end the session.</div>}
         </div>
       ) : (
-        <div className="st-body idle"><ConsoleMini state={state} /><span>{s.status === "ok" ? `${money(rates.perHour)}/hr · ${money(rates.perMinute)}/min` : "Not available for play"}</span></div>
+        <div className="st-body idle"><StationImage model={s.model} /><span>{s.status === "ok" ? `${money(rates.perHour)}/hr · ${money(rates.perMinute)}/min` : "Not available for play"}</span></div>
       )}
       <div className="st-foot">
         {s.status !== "ok" ? null : !a ? <button className="btn primary full" onClick={() => onStart(s)}>Start session</button> : <>
@@ -107,10 +107,6 @@ export default function Board() {
           <div className="kpi"><span>Playing now</span><b>{money(activePlayBill)}</b><small>Current session charges</small></div>
           <div className="kpi"><span>{mine ? "Your collections today" : "Collected today"}</span><b>{money(todayCollected)}</b><small>Top-ups, packages, checkouts, loan repayments and cafe orders</small></div>
           <div className="kpi"><span>Due at checkout</span><b>{money(pendingTotal)}</b><small>{pendingBills.length} unpaid session bills</small></div>
-        </div>
-        <div className="checkout-board-link">
-          <p>Unpaid session bills need to be settled before they’re closed.</p>
-          <Link className="btn primary" href="/checkout"><Icon n="file" size={16} />Review bills to check out</Link>
         </div>
       </section>}
       <div className="tabs">{[["all", "All stations"], ["live", "Playing"], ["free", "Available"]].map(([k, l]) => <button key={k} className={f === k ? "on" : ""} onClick={() => setF(k)}>{l}</button>)}</div>

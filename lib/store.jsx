@@ -555,6 +555,7 @@ export function StoreProvider({ children }) {
     handoverCash: (entryIds) => runBranchCommand("cash.handover", { entryIds }),
     addStation: (name, room, model, rates) => runBranchCommand("station.create", { name, room, model, rates }),
     setStation: (stationId, patch) => runBranchCommand("station.update", { stationId, patch }),
+    deleteStation: (stationId) => runBranchCommand("station.delete", { stationId }),
     createEmployee: (form) => runBranchCommand("employee.create", form),
     toggleEmployee: (employeeId) => runBranchCommand("employee.toggle", { employeeId }),
     createTenant: (form) => requestPlatformAction("tenant.create", form),

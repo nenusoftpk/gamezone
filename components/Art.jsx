@@ -1,4 +1,6 @@
-// Custom SVG illustrations: controller, console, game covers, banners. No external images needed.
+import Image from "next/image";
+
+// Custom SVG illustrations: controller, game covers, banners.
 const PAL = [["#ff5a36", "#ff9a3d"], ["#6d5efc", "#27c4f5"], ["#0e9f8e", "#8be28b"], ["#e1306c", "#ffb347"], ["#2f3a8f", "#a855f7"], ["#f59e0b", "#ef4444"]];
 const hash = (s) => [...s].reduce((a, c) => a + c.charCodeAt(0), 0);
 export const grad = (name) => PAL[hash(name) % PAL.length];
@@ -76,13 +78,29 @@ export function GameCover({ title, w = 120 }) {
     </svg>
   );
 }
-export function ConsoleMini({ state = "free" }) {
-  const glow = { free: "#9aa3bd", live: "#0e9f8e", paused: "#d98a00", low: "#d92d4a", due: "#d92d4a", off: "#c3c8d8" }[state];
+const STATION_ART = {
+  ps5: { src: "/images/stations/ps5-console.jpg", alt: "PlayStation 5 console with its controller" },
+  ps4: { src: "/images/stations/ps4-controller.jpg", alt: "PlayStation 4 controller" },
+  pc: { src: "/images/stations/pc-gaming-setup.jpg", alt: "Gaming setup with a PC and monitor" },
+  vr: { src: "/images/stations/vr-headset.jpg", alt: "Virtual reality headset" },
+  other: { src: "/images/login-gaming.png", alt: "Gaming controller" },
+};
+
+function stationArtType(model) {
+  const name = String(model || "").toLowerCase();
+  if (/\bvr\b|virtual reality|quest/.test(name)) return "vr";
+  if (/\bpc\b|computer|desktop/.test(name)) return "pc";
+  if (/\bps4\b|playstation\s*4/.test(name)) return "ps4";
+  if (/\bps5\b|playstation\s*5/.test(name)) return "ps5";
+  return "other";
+}
+
+export function StationImage({ model }) {
+  const type = stationArtType(model);
+  const art = STATION_ART[type];
   return (
-    <svg width="130" height="92" viewBox="0 0 130 92" aria-hidden="true">
-      <ellipse cx="62" cy="86" rx="46" ry="5" fill="#10131f" opacity=".07" />
-      <Tower x={36} y={4} s={.34} glow={glow} />
-      <g transform="translate(70 42) scale(.19)"><Pad body="#fff" glow={glow} /></g>
-    </svg>
+    <div className={"station-art station-art-" + type}>
+      <Image src={art.src} alt={art.alt} width={960} height={620} sizes="(max-width: 700px) 90vw, 320px" />
+    </div>
   );
 }

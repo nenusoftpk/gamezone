@@ -42,7 +42,7 @@ export async function POST(request) {
         active: true,
       },
     });
-    setBranchCookie(response, token);
+    setBranchCookie(response, token, request);
     return response;
   } catch (error) {
     console.error("Branch admin login failed:", error?.name || "UnknownError");

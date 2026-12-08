@@ -94,7 +94,7 @@ export async function POST(request) {
     const response = NextResponse.json({
       account: { id: account._id.toString(), role: "superadmin", name: account.name, active: true },
     });
-    setSuperadminCookie(response, token);
+    setSuperadminCookie(response, token, request);
     return response;
   } catch (error) {
     console.error("Superadmin login failed:", error?.name || "UnknownError");

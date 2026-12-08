@@ -58,7 +58,7 @@ export async function POST(request) {
     const account = matches[0];
     const token = await createBranchToken(account, getBranchAuthSecret());
     const response = NextResponse.json({ account });
-    setBranchCookie(response, token);
+    setBranchCookie(response, token, request);
     return response;
   } catch (error) {
     console.error("Branch sign-in failed:", error?.name || "UnknownError");

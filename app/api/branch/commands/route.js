@@ -330,6 +330,15 @@ export async function POST(request) {
         log("Station updated", `${target.name} · rates or status`);
         break;
       }
+      case "station.delete": {
+        if (!admin) return fail("Only a branch admin can delete stations.", 403);
+        const target = station(payload.stationId);
+        if (!target) return fail("Station could not be found.", 404);
+        if (target.active) return fail("End the running session before deleting this station.");
+        data.stations = data.stations.filter((entry) => !sameId(entry.id, target.id));
+        log("Station deleted", `${target.name} · ${target.room} · ${target.model}`);
+        break;
+      }
       case "session.start": {
         const target = station(payload.stationId);
         const player = customer(payload.customerId);
