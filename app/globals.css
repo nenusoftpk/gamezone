@@ -4964,3 +4964,391 @@ body {
     margin: -7px 0 8px 40px
   }
 }
+
+.cash-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0
+}
+
+.cash-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--card);
+  box-shadow: var(--sh)
+}
+
+.cash-stat-icon,
+.cash-heading-icon,
+.cash-activity-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #e8f7f2;
+  color: #16856f
+}
+
+.cash-stat-notes .cash-stat-icon {
+  background: #eaf3ff;
+  color: #3974bd
+}
+
+.cash-stat-digital .cash-stat-icon {
+  background: #f0edff;
+  color: #6b5dc6
+}
+
+.cash-stat-card>div {
+  display: grid;
+  min-width: 0;
+  gap: 2px
+}
+
+.cash-stat-card small {
+  color: var(--mu);
+  font-size: 11px;
+  font-weight: 600
+}
+
+.cash-stat-card b {
+  overflow: hidden;
+  font: 600 21px Sora, Inter, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-stat-card>div>span {
+  overflow: hidden;
+  color: var(--mu);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-method-panel,
+.cash-activity-panel {
+  min-width: 0;
+  padding: 21px;
+  border-radius: 16px
+}
+
+.cash-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px
+}
+
+.cash-heading-icon {
+  width: 40px;
+  height: 40px
+}
+
+.cash-heading-purple {
+  background: #f0edff;
+  color: #6c5fc4
+}
+
+.cash-panel-heading h2,
+.cash-section-heading h2 {
+  margin: 0;
+  font: 600 16px Sora, Inter, sans-serif
+}
+
+.cash-panel-heading p,
+.cash-section-heading p {
+  margin: 4px 0 0;
+  color: var(--mu);
+  font-size: 12px
+}
+
+.cash-method-panel {
+  display: flex;
+  flex-direction: column
+}
+
+.cash-method-full {
+  margin-bottom: 18px
+}
+
+.cash-method-panel .cash-panel-heading {
+  margin-bottom: 12px
+}
+
+.cash-method-list {
+  display: grid;
+  gap: 15px;
+  margin: 3px 0 16px
+}
+
+.cash-method-row {
+  display: grid;
+  gap: 7px
+}
+
+.cash-method-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px
+}
+
+.cash-method-label span {
+  color: var(--mu)
+}
+
+.cash-method-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eff0f5
+}
+
+.cash-method-track i {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8176d5, #aaa1ed)
+}
+
+.cash-method-row:first-child .cash-method-track i {
+  background: linear-gradient(90deg, #168c74, #48bea1)
+}
+
+.cash-method-row small {
+  color: #9097a8;
+  font-size: 10px
+}
+
+.cash-method-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 13px;
+  border-top: 1px solid #eff1f6;
+  font-size: 12px;
+  font-weight: 600
+}
+
+.cash-empty {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 24px 12px;
+  color: var(--mu);
+  text-align: center
+}
+
+.cash-empty>span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #f0f2f7;
+  color: #7d879b
+}
+
+.cash-empty b {
+  color: var(--tx);
+  font-size: 12px
+}
+
+.cash-empty small {
+  max-width: 220px;
+  font-size: 10px;
+  line-height: 1.5
+}
+
+.cash-activity-panel {
+  margin-bottom: 18px
+}
+
+.cash-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px
+}
+
+.cash-entry-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--mu);
+  font-size: 11px;
+  font-weight: 600
+}
+
+.cash-activity-list {
+  display: grid
+}
+
+.cash-activity-row {
+  display: grid;
+  grid-template-columns: 38px minmax(130px, 1.1fr) minmax(85px, .65fr) minmax(135px, .9fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 9px 3px;
+  border-top: 1px solid #eff1f6
+}
+
+.cash-activity-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #e7f6f1;
+  color: #16856f
+}
+
+.cash-activity-icon.digital {
+  background: #f0edff;
+  color: #6b5dc6
+}
+
+.cash-activity-main,
+.cash-activity-time {
+  display: grid;
+  gap: 4px;
+  min-width: 0
+}
+
+.cash-activity-main b,
+.cash-activity-time b {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-activity-main span,
+.cash-activity-time span {
+  overflow: hidden;
+  color: var(--mu);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.cash-activity-method {
+  justify-self: start;
+  padding: 5px 8px;
+  border: 1px solid #eaecf2;
+  border-radius: 7px;
+  background: #fafbfc;
+  color: #667087;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap
+}
+
+.cash-activity-amount {
+  color: #16856f;
+  font-size: 12px;
+  white-space: nowrap
+}
+
+.cash-activity-foot {
+  margin: 8px 0 0;
+  color: var(--mu);
+  font-size: 10px;
+  text-align: right
+}
+
+@media(max-width:1050px) {
+  .cash-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+
+  .cash-activity-row {
+    grid-template-columns: 38px minmax(130px, 1fr) minmax(85px, .6fr) auto
+  }
+
+  .cash-activity-time {
+    display: none
+  }
+}
+
+@media(max-width:520px) {
+  .cash-overview {
+    gap: 9px
+  }
+
+  .cash-stat-card {
+    align-items: flex-start;
+    gap: 9px;
+    padding: 12px
+  }
+
+  .cash-stat-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px
+  }
+
+  .cash-stat-card b {
+    font-size: 16px
+  }
+
+  .cash-stat-card small {
+    font-size: 10px
+  }
+
+  .cash-stat-card>div>span {
+    font-size: 9px;
+    white-space: normal
+  }
+
+  .cash-method-panel,
+  .cash-activity-panel {
+    padding: 15px
+  }
+
+  .cash-section-heading {
+    align-items: flex-start
+  }
+
+  .cash-activity-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 11px 0
+  }
+
+  .cash-activity-icon {
+    width: 32px;
+    height: 32px
+  }
+
+  .cash-activity-method {
+    display: none
+  }
+
+  .cash-activity-amount {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start
+  }
+
+  .cash-activity-main {
+    grid-column: 2;
+    grid-row: 1
+  }
+
+  .cash-activity-main b {
+    max-width: 160px
+  }
+}

@@ -1,53 +1,92 @@
 "use client";
-import { useState } from "react";
 import { useStore, money, timeStr, dateStr } from "@/lib/store";
-import { PageHead } from "@/components/ui";
+import { Icon, PageHead } from "@/components/ui";
+
+const COLLECTION_TYPES = ["topup", "package", "session_payment", "credit_payment", "cafe_order"];
+const labelFor = (type) => ({
+  session_payment: "Session checkout",
+  credit_payment: "Loan repayment",
+  cafe_order: "Cafe order",
+  package: "Package",
+  topup: "Wallet top-up",
+}[type] || "Collection");
 
 export default function Cash() {
-  const { db, say, closeShift } = useStore();
-  const [float, setFloat] = useState(2000), [count, setCount] = useState(""), [closed, setClosed] = useState(false);
+  const { db } = useStore();
   if (!db) return null;
+
   const mine = db.user.role === "employee";
-  const tops = db.ledger.filter((l) => (l.type === "topup" || l.type === "package" || l.type === "session_payment" || l.type === "credit_payment" || l.type === "cafe_order") && (!mine || l.by === db.user.name));
-  const paid = (l) => (l.type === "package" ? l.paid : l.amount);
-  const by = tops.reduce((o, l) => ({ ...o, [l.method]: (o[l.method] || 0) + paid(l) }), {});
-  const cash = by.Cash || 0, digital = Object.entries(by).filter(([k]) => k !== "Cash").reduce((a, [, v]) => a + v, 0);
-  const refunded = db.refunds.filter((r) => r.st === "approved" && (!mine || r.by === db.user.name)).reduce((a, r) => a + r.amt, 0);
-  const expected = +float + cash, diff = count === "" ? null : +count - expected;
-  const shifts = db.shifts.filter((s) => !mine || s.by === db.user.name);
+  const entries = db.ledger
+    .filter((entry) => COLLECTION_TYPES.includes(entry.type) && (!mine || entry.by === db.user.name))
+    .sort((a, b) => b.t - a.t);
+  const amountOf = (entry) => Number(entry.type === "package" ? entry.paid ?? entry.amount ?? 0 : entry.amount ?? 0);
+  const byMethod = entries.reduce((totals, entry) => {
+    const method = entry.method || "Other";
+    totals[method] = (totals[method] || 0) + amountOf(entry);
+    return totals;
+  }, {});
+  const paymentMethods = Object.entries(byMethod).sort((a, b) => b[1] - a[1]);
+  const cash = byMethod.Cash || 0;
+  const digital = paymentMethods.filter(([method]) => method !== "Cash").reduce((sum, [, amount]) => sum + amount, 0);
+  const totalCollected = cash + digital;
+  const methodMax = Math.max(1, ...paymentMethods.map(([, amount]) => amount));
+
   return (
     <>
-      <PageHead title="Cash collection" sub={mine ? "Your shift: what came in, what should be in the drawer, and what you counted" : "All cashiers today"}>
-        <button className="btn primary" disabled={count === "" || closed} onClick={async () => { if (!await closeShift(+float, +count)) return say("Unable to close shift"); setClosed(true); say("Shift closed and saved"); }}>{closed ? "Shift closed" : "Close shift"}</button>
-      </PageHead>
-      <div className="kpis">
-        <div className="kpi"><span>Cash received</span><b>{money(cash)}</b><small>Top-ups, packages and checkouts</small></div>
-        <div className="kpi"><span>Digital received</span><b>{money(digital)}</b><small>Wallet and session payments</small></div>
-        <div className="kpi"><span>Opening float</span><b>{money(float)}</b><small>Cash in drawer at start</small></div>
-        <div className="kpi"><span>Expected in drawer</span><b>{money(expected)}</b><small>Float + cash received</small></div>
-      </div>
-      <div className="split">
-        <section className="panel pad"><h3>Count the drawer</h3>
-          <div className="fg"><label>Opening float (Rs)<input type="number" value={float} disabled={closed} onChange={(e) => setFloat(e.target.value)} /></label>
-            <label>Counted cash (Rs)<input className="big-in" type="number" placeholder="0" value={count} disabled={closed} onChange={(e) => setCount(e.target.value)} /></label></div>
-          <div className={"callout " + (diff === null || diff === 0 ? "" : "warn")} style={{ marginTop: 18 }}>
-            {diff === null ? "Enter the counted amount to see the difference." : diff === 0 ? <>Drawer matches. <b>No difference.</b></> : <>Difference <b>{diff > 0 ? "+" : "−"}{money(Math.abs(diff))}</b> ({diff > 0 ? "extra cash" : "cash short"}). The admin will see this when you close the shift.</>}
-          </div>
-          {refunded > 0 && <p className="muted" style={{ marginTop: 12 }}>Approved refunds this period: {money(refunded)}. Refunds credit the wallet and do not come out of the drawer.</p>}
-          <h3 style={{ marginTop: 24 }}>By payment method</h3>
-          {Object.entries(by).map(([k, v]) => <div className="line" key={k}><span>{k}</span><b>{money(v)}</b></div>)}
-        </section>
-        <section className="panel pad"><h3>Entries this shift</h3>
-          {tops.map((l) => <div className="line" key={l.id}><span>{timeStr(l.t)} · {db.customers.find((c) => c.id === l.customerId)?.name || (l.type === "cafe_order" ? "Walk-in" : "Customer")}<br /><small className="muted">{l.type === "session_payment" ? "Session checkout" : l.type === "credit_payment" ? "Customer loan repayment" : l.type === "cafe_order" ? "Cafe order" : l.type === "package" ? "Package" : "Top-up"} · {l.method}{l.ref ? ` · ${l.ref}` : ""}{l.no ? ` · ${l.no}` : ""}</small></span><b className="pos">+{money(paid(l))}</b></div>)}
-          {!tops.length && <p className="muted">No collections yet in this shift.</p>}
-        </section>
-      </div>
-      <div className="panel" style={{ marginTop: 18 }}><table>
-        <thead><tr><th>Closed on</th><th>Cashier</th><th className="r">Expected</th><th className="r">Counted</th><th className="r">Difference</th></tr></thead>
-        <tbody>{shifts.map((s) => <tr key={s.id}><td>{dateStr(s.t)} · {timeStr(s.t)}</td><td>{s.by}</td><td className="r">{money(s.expected)}</td><td className="r">{money(s.counted)}</td>
-          <td className={"r " + (s.counted === s.expected ? "pos" : "neg")}><b>{s.counted - s.expected === 0 ? "Matched" : (s.counted > s.expected ? "+" : "−") + money(Math.abs(s.counted - s.expected))}</b></td></tr>)}
-          {!shifts.length && <tr><td colSpan="5" className="empty">No closed shifts yet.</td></tr>}</tbody>
-      </table></div>
+      <PageHead
+        title="Cash collection"
+        sub={mine ? "Your recorded collections and recent payment activity" : "Branch collection totals and recent payment activity"}
+      />
+
+      <section className="cash-overview" aria-label="Collection summary">
+        <div className="cash-stat-card cash-stat-total">
+          <span className="cash-stat-icon"><Icon n="chart" size={19} /></span>
+          <div><small>Total collected</small><b>{money(totalCollected)}</b><span>{entries.length} collection{entries.length === 1 ? "" : "s"}</span></div>
+        </div>
+        <div className="cash-stat-card cash-stat-notes">
+          <span className="cash-stat-icon"><Icon n="wallet" size={19} /></span>
+          <div><small>Cash received</small><b>{money(cash)}</b><span>Cash payments</span></div>
+        </div>
+        <div className="cash-stat-card cash-stat-digital">
+          <span className="cash-stat-icon"><Icon n="mobile" size={19} /></span>
+          <div><small>Digital received</small><b>{money(digital)}</b><span>Non-cash payments</span></div>
+        </div>
+      </section>
+
+      <section className="panel cash-method-panel cash-method-full">
+        <div className="cash-panel-heading">
+          <span className="cash-heading-icon cash-heading-purple"><Icon n="chart" size={20} /></span>
+          <div><h2>Payment breakdown</h2><p>Collections by payment method</p></div>
+        </div>
+        {paymentMethods.length ? <div className="cash-method-list">{paymentMethods.map(([method, amount]) => <div className="cash-method-row" key={method}>
+          <div className="cash-method-label"><span>{method}</span><b>{money(amount)}</b></div>
+          <div className="cash-method-track"><i style={{ width: `${amount / methodMax * 100}%` }} /></div>
+          <small>{totalCollected ? `${Math.round(amount / totalCollected * 100)}% of collections` : "0% of collections"}</small>
+        </div>)}</div> : <div className="cash-empty"><span><Icon n="wallet" size={20} /></span><b>No collections yet</b><small>Payment totals will appear here as transactions are recorded.</small></div>}
+        <div className="cash-method-total"><span>Total received</span><b>{money(totalCollected)}</b></div>
+      </section>
+
+      <section className="panel cash-activity-panel">
+        <div className="cash-section-heading">
+          <div><h2>Collection activity</h2><p>Recent payments recorded for {mine ? "your account" : "the branch"}.</p></div>
+          <span className="cash-entry-count"><Icon n="file" size={15} />{entries.length} {entries.length === 1 ? "entry" : "entries"}</span>
+        </div>
+        <div className="cash-activity-list">
+          {entries.slice(0, 30).map((entry) => {
+            const customer = db.customers.find((item) => String(item.id) === String(entry.customerId));
+            const customerName = customer?.name || (entry.type === "cafe_order" ? "Walk-in customer" : "Customer");
+            return <article className="cash-activity-row" key={entry.id}>
+              <span className={`cash-activity-icon${entry.method === "Cash" ? " cash" : " digital"}`}><Icon n={entry.method === "Cash" ? "wallet" : "mobile"} size={17} /></span>
+              <div className="cash-activity-main"><b>{customerName}</b><span>{labelFor(entry.type)}{entry.no ? ` · ${entry.no}` : ""}</span></div>
+              <span className="cash-activity-method">{entry.method || "Other"}</span>
+              <div className="cash-activity-time"><b>{dateStr(entry.t)}</b><span>{timeStr(entry.t)} · {entry.by || "—"}</span></div>
+              <strong className="cash-activity-amount">+{money(amountOf(entry))}</strong>
+            </article>;
+          })}
+          {!entries.length && <div className="cash-empty"><span><Icon n="file" size={20} /></span><b>No collection activity</b><small>Completed payments will appear here.</small></div>}
+        </div>
+        {entries.length > 30 && <p className="cash-activity-foot">Showing the 30 most recent collections.</p>}
+      </section>
     </>
   );
 }
