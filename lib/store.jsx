@@ -299,20 +299,34 @@ export function StoreProvider({ children }) {
     const role = db?.user?.role;
     if (!db || !branchReady.current || !["admin", "employee"].includes(role)) return;
     let active = true;
-    const timer = setInterval(async () => {
-      if (!active || branchSaving.current) return;
+    let refreshing = false;
+    const refresh = async () => {
+      if (!active || branchSaving.current || refreshing || document.visibilityState === "hidden") return;
+      refreshing = true;
       try {
-        const response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not refresh branch data.");
+        const response = await parseResponse(await fetch(`/api/branch/data?since=${branchVersion.current}`, { cache: "no-store" }), "Could not refresh branch data.");
+        if (response.changed === false) return;
         if (!active || response.version <= branchVersion.current) return;
         branchVersion.current = response.version;
         setDb((current) => current ? withBranchData(current, response.data, current.user) : current);
         setBranchSyncError("");
       } catch (error) {
         if (active) setBranchSyncError(error.message || "Could not refresh branch data.");
+      } finally {
+        refreshing = false;
       }
-    }, 7000);
-    return () => { active = false; clearInterval(timer); };
-  }, [db]);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const timer = setInterval(refresh, 1000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [db?.user?.role]);
   const customerId = db?.user?.role === "customer" ? db.user.customerId : null;
   useEffect(() => {
     if (!customerId) return;

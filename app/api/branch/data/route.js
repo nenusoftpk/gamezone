@@ -108,6 +108,14 @@ export async function GET(request) {
   if (auth.error) return fail(auth.error, auth.status);
   try {
     await connectToDatabase();
+    const since = new URL(request.url).searchParams.get("since");
+    if (since !== null && /^\d+$/.test(since)) {
+      const current = await BranchData.findOne({ tenantId: auth.session.tenantId }).select("__v").lean();
+      if (!current) return NextResponse.json({ initialized: false }, { headers: { "Cache-Control": "no-store" } });
+      if ((current.__v || 0) <= Number(since)) {
+        return NextResponse.json({ initialized: true, changed: false, version: current.__v || 0 }, { headers: { "Cache-Control": "no-store" } });
+      }
+    }
     const branch = await BranchData.findOne({ tenantId: auth.session.tenantId });
     if (!branch) return NextResponse.json({ initialized: false }, { headers: { "Cache-Control": "no-store" } });
     return publicResponse(branch);
