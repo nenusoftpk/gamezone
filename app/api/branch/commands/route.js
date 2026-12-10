@@ -539,6 +539,7 @@ export async function POST(request) {
       data: publicData(branch.data),
       version: branch.__v || 0,
       result,
+      serverTime: Date.now(),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error?.name === "VersionError") return fail("Branch data changed in another session. Refresh and try again.", 409);

@@ -228,10 +228,17 @@ const hydrate = (stored) => {
 };
 
 const Ctx = createContext(null);
+let serverClockOffset = 0;
+let lastClockSyncRequest = 0;
+const syncServerClock = (serverTime, requestStartedAt) => {
+  if (!Number.isFinite(serverTime) || requestStartedAt < lastClockSyncRequest) return;
+  lastClockSyncRequest = requestStartedAt;
+  serverClockOffset = serverTime - Date.now();
+};
 export const useStore = () => useContext(Ctx);
 export function useNow() {
-  const [n, setN] = useState(() => Date.now());
-  useEffect(() => { const i = setInterval(() => setN(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const [n, setN] = useState(() => Date.now() + serverClockOffset);
+  useEffect(() => { const i = setInterval(() => setN(Date.now() + serverClockOffset), 1000); return () => clearInterval(i); }, []);
   return n;
 }
 
@@ -268,14 +275,18 @@ export function StoreProvider({ children }) {
           if (active) setDb(customerView(dashboard, account));
           return;
         }
+        let requestStartedAt = Date.now();
         let response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not load branch data.");
+        syncServerClock(response.serverTime, requestStartedAt);
         if (!response.initialized) {
           if (account.role !== "admin") throw new Error("Branch workspace is not initialized. Ask the branch admin to sign in.");
+          requestStartedAt = Date.now();
           response = await parseResponse(await fetch("/api/branch/data", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ data: initialBranchPayload(cached, account) }),
           }), "Could not initialize branch data in MongoDB.");
+          syncServerClock(response.serverTime, requestStartedAt);
         }
         if (!active) return;
         branchVersion.current = response.version || 0;
@@ -304,7 +315,9 @@ export function StoreProvider({ children }) {
       if (!active || branchSaving.current || refreshing || document.visibilityState === "hidden") return;
       refreshing = true;
       try {
+        const requestStartedAt = Date.now();
         const response = await parseResponse(await fetch(`/api/branch/data?since=${branchVersion.current}`, { cache: "no-store" }), "Could not refresh branch data.");
+        syncServerClock(response.serverTime, requestStartedAt);
         if (response.changed === false) return;
         if (!active || response.version <= branchVersion.current) return;
         branchVersion.current = response.version;
@@ -326,7 +339,7 @@ export function StoreProvider({ children }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [db?.user?.role]);
+  }, [db]);
   const customerId = db?.user?.role === "customer" ? db.user.customerId : null;
   useEffect(() => {
     if (!customerId) return;
@@ -478,12 +491,14 @@ export function StoreProvider({ children }) {
     }
     branchSaving.current = true;
     try {
+      const requestStartedAt = Date.now();
       const response = await fetch("/api/branch/commands", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, payload, version: branchVersion.current }),
       });
       const result = await parseResponse(response, "Could not save this change to MongoDB.");
+      syncServerClock(result.serverTime, requestStartedAt);
       branchVersion.current = result.version || branchVersion.current;
       setBranchSyncError("");
       setDb((current) => current ? withBranchData(current, result.data, current.user) : current);

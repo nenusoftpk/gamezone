@@ -100,6 +100,7 @@ function publicResponse(branch) {
     data: publicData(branch.data),
     version: branch.__v || 0,
     updatedAt: branch.updatedAt,
+    serverTime: Date.now(),
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -113,7 +114,7 @@ export async function GET(request) {
       const current = await BranchData.findOne({ tenantId: auth.session.tenantId }).select("__v").lean();
       if (!current) return NextResponse.json({ initialized: false }, { headers: { "Cache-Control": "no-store" } });
       if ((current.__v || 0) <= Number(since)) {
-        return NextResponse.json({ initialized: true, changed: false, version: current.__v || 0 }, { headers: { "Cache-Control": "no-store" } });
+        return NextResponse.json({ initialized: true, changed: false, version: current.__v || 0, serverTime: Date.now() }, { headers: { "Cache-Control": "no-store" } });
       }
     }
     const branch = await BranchData.findOne({ tenantId: auth.session.tenantId });
