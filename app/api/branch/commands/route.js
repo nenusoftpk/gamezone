@@ -31,6 +31,22 @@ const newNumericId = () => Date.now() * 1000 + randomInt(1000);
 const validAmount = (value) => Number.isFinite(value) && value > 0;
 const validMethod = (method, ref) => METHODS.includes(method) && (method === "Cash" || (typeof ref === "string" && !!ref.trim()));
 const defaultPackages = () => PKG0.map((pack) => ({ ...pack }));
+const OFFLINE_ID_TYPES = {
+  customer: "number", expense: "number", station: "number", refund: "number", shift: "number", handover: "number",
+  ledger: "string", package: "string", order: "string", session: "string", credit: "string",
+  walletLedger: "string", paymentLedger: "string",
+};
+const validOfflineIds = (ids) => {
+  if (ids === undefined) return true;
+  if (!ids || typeof ids !== "object" || Array.isArray(ids)) return false;
+  return Object.entries(ids).every(([key, value]) => {
+    const type = OFFLINE_ID_TYPES[key];
+    if (!type) return false;
+    return type === "number"
+      ? Number.isSafeInteger(value) && value > 0
+      : typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+  });
+};
 
 export async function POST(request) {
   const auth = await getBranchSession(request, ["admin", "employee"]);
@@ -45,11 +61,34 @@ export async function POST(request) {
   if (typeof body?.action !== "string" || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) {
     return fail("Invalid branch command.");
   }
+  if (!validOfflineIds(body.payload.offlineIds)) return fail("Invalid offline record identifiers.");
 
   try {
     await connectToDatabase();
     const branch = await BranchData.findOne({ tenantId: auth.session.tenantId });
     if (!branch) return fail("Branch workspace is not initialized.", 409);
+    const operationId = body.operationId;
+    if (operationId !== undefined && (typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId))) {
+      return fail("Invalid branch operation identifier.");
+    }
+    if (operationId) {
+      const previous = (branch.operationReceipts || []).find((entry) => entry.operationId === operationId);
+      if (previous) {
+        return NextResponse.json({
+          data: publicData(branch.data),
+          version: branch.__v || 0,
+          result: previous.result,
+          serverTime: Date.now(),
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
+    }
+    const serverNow = Date.now();
+    if (body.offlineTimestamp !== undefined
+      && (!Number.isSafeInteger(body.offlineTimestamp)
+        || body.offlineTimestamp > serverNow + 5 * 60 * 1000
+        || body.offlineTimestamp < serverNow - 24 * 60 * 60 * 1000)) {
+      return fail("This offline change is older than 24 hours or the device clock is incorrect. Review it and record a new change online.", 409);
+    }
     if (Number.isInteger(body.version) && body.version !== branch.__v) {
       return fail("Branch data changed in another session. Refresh and try again.", 409);
     }
@@ -60,7 +99,7 @@ export async function POST(request) {
     const role = auth.session.role;
     const admin = role === "admin";
     const actor = auth.session.name;
-    const now = Date.now();
+    const now = body.offlineTimestamp ?? serverNow;
     let result = {};
     const log = (action, details) => data.audit.unshift([action, actor, details, now]);
     const customer = (id) => data.customers.find((entry) => sameId(entry.id, id));
@@ -77,7 +116,7 @@ export async function POST(request) {
         }
         const no = nextReceiptNo(data);
         target.balance += amount;
-        data.ledger.unshift({ id: `L${now}`, no, t: now, customerId: target.id, type: "topup", amount, method: payload.method, ref: String(payload.ref || "").trim(), by: actor });
+        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no, t: now, customerId: target.id, type: "topup", amount, method: payload.method, ref: String(payload.ref || "").trim(), by: actor });
         log("Top-up", `Added Rs ${amount.toLocaleString()} to ${target.name} (${payload.method})`);
         result = { no };
         break;
@@ -90,7 +129,7 @@ export async function POST(request) {
         const amount = Math.round((pack.min / 60) * RATES.Standard);
         const no = nextReceiptNo(data);
         target.balance += amount;
-        data.ledger.unshift({ id: `L${now}`, no, t: now, customerId: target.id, type: "package", amount, paid: pack.price, method: payload.method, ref: pack.n, by: actor });
+        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no, t: now, customerId: target.id, type: "package", amount, paid: pack.price, method: payload.method, ref: pack.n, by: actor });
         log("Package sale", `${pack.n} sold to ${target.name} for Rs ${pack.price}`);
         result = { no, credit: amount, package: pack };
         break;
@@ -104,7 +143,7 @@ export async function POST(request) {
           || data.packages.some((entry) => typeof entry.n === "string" && entry.n.toLowerCase() === name.toLowerCase())) {
           return fail("Enter a unique package name, valid play time, price, and validity period.");
         }
-        data.packages.push({ id: randomUUID(), n: name, min: minutes, price, days, on: true });
+        data.packages.push({ id: payload.offlineIds?.package || randomUUID(), n: name, min: minutes, price, days, on: true });
         log("Package created", `${name} · ${minutes} minutes · Rs ${price}`);
         break;
       }
@@ -146,7 +185,7 @@ export async function POST(request) {
         if (!name || name.length > 120 || username.length < 4) return fail("Enter a customer name and phone number with at least four digits.");
         if (data.customers.some((entry) => entry.username === username || digits(entry.phone) === username)) return fail("That phone number is already in use.", 409);
         const password = username.slice(-4);
-        const created = { id: newNumericId(), name, phone, balance: 0, username, passwordHash: await bcrypt.hash(password, 12) };
+        const created = { id: payload.offlineIds?.customer || newNumericId(), name, phone, balance: 0, username, passwordHash: await bcrypt.hash(password, 12) };
         data.customers.push(created);
         log("New customer", name);
         result = { credentials: { username, password } };
@@ -206,7 +245,7 @@ export async function POST(request) {
         const amount = Number(payload.amount);
         const category = typeof payload.category === "string" ? payload.category.trim() : "";
         if (!description || description.length > 300 || !category || category.length > 80 || !validAmount(amount)) return fail("Enter a valid expense category, description, and amount.");
-        data.expenses.unshift({ id: newNumericId(), category, description, amount, t: now, by: actor, recordedRole: role });
+        data.expenses.unshift({ id: payload.offlineIds?.expense || newNumericId(), category, description, amount, t: now, by: actor, recordedRole: role });
         log("Expense recorded", `${category} · Rs ${amount} · ${description}`);
         break;
       }
@@ -221,7 +260,7 @@ export async function POST(request) {
         if (!relatedCustomer) return fail("Customer could not be found.", 404);
         target.paid += amount;
         target.payments.push({ amount, method: payload.method, ref, t: now, by: actor });
-        data.ledger.unshift({ id: `L${now}`, no: "", t: now, customerId: target.customerId, type: "credit_payment", amount, method: payload.method, ref, creditId: target.id, by: actor });
+        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no: "", t: now, customerId: target.customerId, type: "credit_payment", amount, method: payload.method, ref, creditId: target.id, by: actor });
         if (target.sourceSessionId) {
           const bill = session(target.sourceSessionId);
           if (bill) {
@@ -296,10 +335,10 @@ export async function POST(request) {
         });
         if (items.some((entry) => !entry)) return fail("Some cafe items are unavailable in the requested quantities.");
         const total = items.reduce((sum, entry) => sum + entry.price * entry.quantity, 0);
-        const orderId = `C${now}-${randomInt(1000)}`;
+        const orderId = payload.offlineIds?.order || `C${now}-${randomInt(1000)}`;
         items.forEach((entry) => { data.cafeStock.find((stock) => stock.n === entry.name).q -= entry.quantity; });
         data.cafeOrders.unshift({ id: orderId, customerId, items, total, method: payload.method, ref: String(payload.ref || "").trim(), by: actor, t: now });
-        data.ledger.unshift({ id: `L${now}`, no: "", t: now, customerId, type: "cafe_order", amount: total, method: payload.method, ref: String(payload.ref || "").trim(), orderId, by: actor });
+        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no: "", t: now, customerId, type: "cafe_order", amount: total, method: payload.method, ref: String(payload.ref || "").trim(), orderId, by: actor });
         log("Cafe order", `${customerId === null ? "Walk-in" : customer(customerId).name} · Rs ${total} (${payload.method})`);
         result = { orderId, total };
         break;
@@ -312,7 +351,7 @@ export async function POST(request) {
         const rates = payload.rates || {};
         if (!name || !room || !model || [rates.perMinute, rates.per30Minutes, rates.perHour].some((rate) => !Number.isFinite(rate) || rate <= 0)
           || data.stations.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) return fail("Enter valid station details, positive rates, and a unique name.");
-        data.stations.push({ id: newNumericId(), name, room, model, plan: "Standard", status: "ok", active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });
+        data.stations.push({ id: payload.offlineIds?.station || newNumericId(), name, room, model, plan: "Standard", status: "ok", active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });
         log("Station added", `${name} · ${room}`);
         break;
       }
@@ -395,13 +434,13 @@ export async function POST(request) {
         const walletPaid = Math.min(player.balance, amount);
         const due = amount - walletPaid;
         player.balance -= walletPaid;
-        const billId = `S${now}-${randomInt(1000)}`;
+        const billId = payload.offlineIds?.session || `S${now}-${randomInt(1000)}`;
         data.sessions.unshift({
           id: billId, customerId: player.id, game: active.game, players: active.players, rateUnit: active.rateUnit || "minute",
           station: target.name, minutes: Math.round(((active.pausedAt || now) - active.t0 - active.pausedMs) / 60000),
           amount, paid: walletPaid, due, payments: [], billingMode: active.billingMode || "wallet", by: active.by || actor, t: now,
         });
-        if (walletPaid > 0) data.ledger.unshift({ id: `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -walletPaid, method: target.name, ref: "", by: actor });
+        if (walletPaid > 0) data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -walletPaid, method: target.name, ref: "", by: actor });
         log("Session end", `${target.name} · ${player.name} · Rs ${amount}${due ? ` · Rs ${due} due at checkout` : ""}`);
         target.active = null;
         result = { amount, walletPaid, due, billId };
@@ -422,17 +461,17 @@ export async function POST(request) {
         bill.due -= wallet;
         if (wallet > 0) {
           bill.payments.push({ amount: wallet, method: "Wallet", ref: "", t: now, by: actor });
-          data.ledger.unshift({ id: `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -wallet, method: "Session checkout", ref: bill.id, by: actor });
+          data.ledger.unshift({ id: payload.offlineIds?.walletLedger || `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -wallet, method: "Session checkout", ref: bill.id, by: actor });
         }
         if (collected > 0 && deferred) {
-          const creditId = `loan-${bill.id}`;
+          const creditId = payload.offlineIds?.credit || `loan-${bill.id}`;
           data.customerCredits.unshift({ id: creditId, customerId: player.id, description: `${bill.station} · ${bill.game}`, amount: collected, paid: 0, t: now, by: actor, payments: [], sourceSessionId: bill.id });
           bill.creditId = creditId;
         } else if (collected > 0) {
           bill.paid += collected;
           bill.due = 0;
           bill.payments.push({ amount: collected, method: payload.method, ref, t: now, by: actor });
-          data.ledger.unshift({ id: `L${now}-checkout`, no: "", t: now, customerId: player.id, type: "session_payment", amount: collected, method: payload.method, ref, sessionId: bill.id, by: actor });
+          data.ledger.unshift({ id: payload.offlineIds?.paymentLedger || `L${now}-checkout`, no: "", t: now, customerId: player.id, type: "session_payment", amount: collected, method: payload.method, ref, sessionId: bill.id, by: actor });
         }
         log(deferred ? "Session added to customer credit" : "Session bill paid", `${player.name} · Rs ${wallet} from wallet${collected ? deferred ? ` · Rs ${collected} added to customer credit` : ` and Rs ${collected} (${payload.method})` : ""}`);
         result = { wallet, collected, deferred };
@@ -443,7 +482,7 @@ export async function POST(request) {
         const target = payload.customerId === null ? null : customer(payload.customerId);
         const why = typeof payload.why === "string" ? payload.why.trim() : "";
         if ((payload.customerId !== null && !target) || !validAmount(amount) || !why || why.length > 500 || (target && amount > target.balance)) return fail("Enter a valid refund amount and reason.");
-        const refund = { id: newNumericId(), customerId: target?.id ?? null, amt: amount, why, by: actor, st: "pending", t: now };
+        const refund = { id: payload.offlineIds?.refund || newNumericId(), customerId: target?.id ?? null, amt: amount, why, by: actor, st: "pending", t: now };
         data.refunds.unshift(refund);
         log("Refund request", `Rs ${amount} for ${target?.name || "walk-in"}`);
         result = { refundId: refund.id };
@@ -458,7 +497,7 @@ export async function POST(request) {
           const target = customer(refund.customerId);
           if (!target) return fail("Refund customer could not be found.", 409);
           target.balance += refund.amt;
-          data.ledger.unshift({ id: `L${now}`, no: "", t: now, customerId: target.id, type: "refund", amount: refund.amt, method: "Refund", ref: refund.why, by: actor });
+          data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no: "", t: now, customerId: target.id, type: "refund", amount: refund.amt, method: "Refund", ref: refund.why, by: actor });
         }
         log(`Refund ${refund.st}`, `Rs ${refund.amt} · requested by ${refund.by}`);
         break;
@@ -470,7 +509,7 @@ export async function POST(request) {
           && entry.method === "Cash" && (admin || entry.by === actor));
         const cashReceived = collections.reduce((sum, entry) => sum + (entry.type === "package" ? entry.paid : entry.amount), 0);
         const expected = openingFloat + cashReceived;
-        data.shifts.unshift({ id: newNumericId(), by: actor, t: now, expected, counted });
+        data.shifts.unshift({ id: payload.offlineIds?.shift || newNumericId(), by: actor, t: now, expected, counted });
         log("Shift closed", `Expected Rs ${expected}, counted Rs ${counted}`);
         result = { expected, counted, difference: counted - expected };
         break;
@@ -492,7 +531,7 @@ export async function POST(request) {
         }
         const recipient = admin ? "Branch safe" : "Branch admin";
         const handover = {
-          id: newNumericId(),
+          id: payload.offlineIds?.handover || newNumericId(),
           by: actor,
           role,
           employeeId: auth.session.employeeId || null,
@@ -534,6 +573,10 @@ export async function POST(request) {
     }
 
     branch.markModified("data");
+    if (operationId) {
+      if (!branch.operationReceipts) branch.operationReceipts = [];
+      branch.operationReceipts.push({ operationId, result: {} });
+    }
     await branch.save();
     return NextResponse.json({
       data: publicData(branch.data),

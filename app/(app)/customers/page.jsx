@@ -94,7 +94,7 @@ export default function Customers() {
         </div>
         <div className="callout">Active members can top up their wallet. Renewing an active membership extends it from its current expiry date.</div>
       </Modal>}
-      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim() || !customerCredentials(p)} onClick={async () => { const result = await addCustomer(n.trim(), p); if (!result) return say("Unable to save customer. Check the name and phone number."); setCreatedCredentials({ name: n.trim(), ...result.credentials }); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
+      {add && <Modal title="New customer" onClose={() => setAdd(false)} foot={<><button className="btn" onClick={() => setAdd(false)}>Cancel</button><button className="btn primary" disabled={!n.trim() || !customerCredentials(p)} onClick={async () => { const result = await addCustomer(n.trim(), p); if (!result) return say("Unable to save customer. Check the name and phone number."); if (result.queued) { setCreatedCredentials({ name: n.trim(), ...result.credentials, queued: true }); setAdd(false); setN(""); setP(""); say("Customer saved on this device"); return; } setCreatedCredentials({ name: n.trim(), ...result.credentials }); setAdd(false); setN(""); setP(""); say("Customer saved"); }}>Save customer</button></>}>
         <label>Full name<input value={n} onChange={(e) => setN(e.target.value)} /></label>
         <label>Phone<input value={p} placeholder="03XX-XXXXXXX" onChange={(e) => setP(e.target.value)} /></label>
         {customerCredentials(p) && <div className="callout">
@@ -104,7 +104,7 @@ export default function Customers() {
         </div>}
       </Modal>}
       {createdCredentials && <Modal title="Customer credentials" onClose={() => setCreatedCredentials(null)} foot={<button className="btn primary" onClick={() => setCreatedCredentials(null)}>Done</button>}>
-        <p><b>{createdCredentials.name}</b> was created successfully.</p>
+        <p><b>{createdCredentials.name}</b> {createdCredentials.queued ? "is saved on this device and will be created after sync." : "was created successfully."}</p>
         <div className="receipt">
           <div><span>Username</span><b>{createdCredentials.username}</b></div>
           <div><span>Password</span><b>{createdCredentials.password}</b></div>

@@ -12,6 +12,7 @@ export default function Sell() {
     const cu = db.customers.find((x) => x.id === +c);
     const result = await sellPackage(+c, k, m);
     if (!result) return say("Unable to sell package. Check customer and payment details.");
+    if (result.queued) return say("Package sale queued");
     const sold = result.package || k;
     say(`${sold.n} sold`);
     setRc({ no: result.no, t: Date.now(), name: cu.name, what: sold.n, detail: `Paid ${money(sold.price)} · wallet +${money(result.credit)}`, method: m, ref: "", balance: cu.balance + result.credit, by: db.user.name });

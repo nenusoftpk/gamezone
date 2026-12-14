@@ -50,6 +50,10 @@ export default function Cash() {
         return;
       }
       setHandoverOpen(false);
+      if (result.queued) {
+        say("Cash handover queued");
+        return;
+      }
       say(`${money(result.amount)} cash handed over successfully`);
     } finally {
       setSubmitting(false);

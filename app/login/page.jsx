@@ -7,7 +7,7 @@ import { HOME, useStore } from "@/lib/store";
 import { BrandLogo, Icon, Modal } from "@/components/ui";
 
 export default function Login() {
-  const { db, login, resourcesError } = useStore(), router = useRouter();
+  const { db, login, resourcesError, authReady } = useStore(), router = useRouter();
   const [fp, setFp] = useState(false), [u, setU] = useState(""), [p, setP] = useState(""), [show, setShow] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const [demoCredentials, setDemoCredentials] = useState(null), [demoError, setDemoError] = useState("");
   useEffect(() => {
@@ -26,6 +26,9 @@ export default function Login() {
       .catch((error) => { if (active) setDemoError(error.message || "Demo credentials are unavailable."); });
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (authReady && db?.user) router.replace(HOME[db.user.role]);
+  }, [authReady, db?.user, router]);
   const submit = async (e, credentials = { username: u, password: p }) => {
     e?.preventDefault();
     const { username, password } = credentials;

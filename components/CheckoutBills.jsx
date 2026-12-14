@@ -32,7 +32,7 @@ export default function CheckoutBills() {
       no: `B-${selectedBill.id}`,
       t: Date.now(),
       name: customer?.name || "Walk-in",
-      what: deferred ? "Customer loan" : "Session checkout",
+      what: result.queued ? "Pending session checkout" : deferred ? "Customer loan" : "Session checkout",
       detail: `${selectedBill.station} · ${selectedBill.game} · Wallet ${money(result.wallet)} · ${deferred ? `Loan recorded ${money(result.collected)}` : `Collected ${money(result.collected)}`}`,
       method: deferred ? "Customer credit" : toCollect ? method : "Wallet",
       ref: toCollect && !deferred ? reference.trim() : "",
@@ -40,7 +40,7 @@ export default function CheckoutBills() {
       by: db.user.name,
     });
     setCheckoutId(null);
-    say(deferred ? "Customer loan recorded" : "Checkout payment recorded");
+    say(result.queued ? "Checkout saved on this device" : deferred ? "Customer loan recorded" : "Checkout payment recorded");
   };
 
   return (

@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { AUDIT, EMP, EQUIP0, GAMES_LIB, PKG0, REF0, STOCK0 } from "@/lib/data";
 import { getDemoVideoSource, isSecureWebUrl } from "@/lib/resources";
 import { DAY, MIN, stationRates } from "@/lib/billing";
+import { acknowledgeBranchCommand, cacheActiveBranch, cacheBranch, clearCachedBranch, getBranchQueue, getCachedBranch, getServerBranch, queueAndCacheBranch, queueBranchCommand, removeQueuedCommand, updateQueuedCommand } from "@/lib/offline-db";
+import { applyOfflineCommand, prepareOfflinePayload } from "@/lib/offline-commands";
 
 export { DAY, MEMBERSHIP_DAYS, MEMBER_DISCOUNT, MIN, RATES, cost, customerRates, elapsed, isActiveMember, stationRates } from "@/lib/billing";
 export const GAMES = ["EA FC 26", "Tekken 8", "Spider-Man 2", "God of War Ragnarök", "UFC 5", "Gran Turismo 7", "It Takes Two", "Call of Duty"];
@@ -244,35 +246,83 @@ export function useNow() {
 
 export function StoreProvider({ children }) {
   const [db, setDb] = useState(null);
+  const currentUserRef = useRef(null);
   const [toast, setToast] = useState("");
   const [platformLoading, setPlatformLoading] = useState(false);
   const [platformError, setPlatformError] = useState("");
   const [resourcesError, setResourcesError] = useState("");
   const [branchSyncError, setBranchSyncError] = useState("");
   const [authReady, setAuthReady] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [networkOnline, setNetworkOnline] = useState(true);
+  const [offlineQueue, setOfflineQueue] = useState([]);
   const branchReady = useRef(false);
   const branchVersion = useRef(0);
   const branchSaving = useRef(false);
+  const outboxSyncing = useRef(false);
+  const queuedNotice = useRef(false);
+  const syncQueuedCommandsRef = useRef(null);
+  const rebuildLocalBranchRef = useRef(null);
+  const refreshQueue = useCallback(async (account) => {
+    if (!account || !["admin", "employee"].includes(account.role)) {
+      setOfflineQueue([]);
+      return [];
+    }
+    const entries = await getBranchQueue(account.tenantId, account.id, account.role);
+    setOfflineQueue(entries);
+    return entries;
+  }, []);
+  const persistBranchCache = useCallback(async (data, account, version) => {
+    try {
+      await cacheBranch(data, account, version);
+    } catch (error) {
+      console.error("Offline branch cache update failed:", error?.name || "UnknownError");
+      setBranchSyncError("Branch data loaded online, but could not be saved for offline use.");
+    }
+  }, []);
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch((error) => console.error("Offline app shell registration failed:", error));
+    }
+    const onOnline = () => setNetworkOnline(true);
+    const onOffline = () => setNetworkOnline(false);
+    setNetworkOnline(navigator.onLine);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
   useEffect(() => {
     let active = true;
     let cached;
+    let cachedBranch = null;
     try { cached = hydrate(JSON.parse(localStorage.getItem("gz-demo-v2"))); } catch { cached = hydrate(null); }
     setDb(cached);
     const restoreSession = async () => {
       try {
+        cachedBranch = await getCachedBranch();
         const { account } = await parseResponse(await fetch("/api/auth/session", { cache: "no-store" }), "Could not restore sign-in session.");
         if (!active) return;
         if (!account) {
+          await clearCachedBranch();
+          currentUserRef.current = null;
           setDb((current) => current && ({ ...current, user: null }));
+          setOfflineMode(false);
           return;
         }
         if (account.role === "superadmin") {
+          currentUserRef.current = account;
           setDb((current) => current && ({ ...current, user: account, platformReady: false }));
           return;
         }
         if (account.role === "customer") {
           const dashboard = await parseResponse(await fetch("/api/customer/dashboard", { cache: "no-store" }), "Could not load customer information.");
-          if (active) setDb(customerView(dashboard, account));
+          if (active) {
+            currentUserRef.current = account;
+            setDb(customerView(dashboard, account));
+          }
           return;
         }
         let requestStartedAt = Date.now();
@@ -291,12 +341,29 @@ export function StoreProvider({ children }) {
         if (!active) return;
         branchVersion.current = response.version || 0;
         branchReady.current = true;
+        await persistBranchCache(response.data, account, branchVersion.current);
+        await refreshQueue(account);
         localStorage.removeItem("gz-demo-v2");
+        setOfflineMode(false);
         setBranchSyncError("");
+        currentUserRef.current = account;
         setDb((current) => current && withBranchData(current, response.data, account));
+        if (rebuildLocalBranchRef.current) await rebuildLocalBranchRef.current(response.data, account, branchVersion.current);
+        if (syncQueuedCommandsRef.current) void syncQueuedCommandsRef.current(account, branchVersion.current);
       } catch (error) {
         if (!active) return;
         branchReady.current = false;
+        const canUseCachedBranch = cachedBranch?.user
+          && ["admin", "employee"].includes(cachedBranch.user.role)
+          && (error instanceof TypeError || error.status === 503);
+        if (canUseCachedBranch) {
+          setOfflineMode(true);
+          setBranchSyncError("");
+          currentUserRef.current = cachedBranch.user;
+          setDb((current) => current && withBranchData(current, cachedBranch.data, cachedBranch.user));
+          await refreshQueue(cachedBranch.user);
+          return;
+        }
         setBranchSyncError(error.message || "Could not connect to MongoDB.");
         setDb((current) => current && ({ ...current, user: null }));
       } finally {
@@ -305,14 +372,14 @@ export function StoreProvider({ children }) {
     };
     restoreSession();
     return () => { active = false; };
-  }, []);
+  }, [persistBranchCache, refreshQueue]);
   useEffect(() => {
     const role = db?.user?.role;
     if (!db || !branchReady.current || !["admin", "employee"].includes(role)) return;
     let active = true;
     let refreshing = false;
     const refresh = async () => {
-      if (!active || branchSaving.current || refreshing || document.visibilityState === "hidden") return;
+      if (!active || branchSaving.current || outboxSyncing.current || refreshing || document.visibilityState === "hidden") return;
       refreshing = true;
       try {
         const requestStartedAt = Date.now();
@@ -321,6 +388,16 @@ export function StoreProvider({ children }) {
         if (response.changed === false) return;
         if (!active || response.version <= branchVersion.current) return;
         branchVersion.current = response.version;
+        const queued = await getBranchQueue(db.user.tenantId, db.user.id, db.user.role);
+        if (queued.length) {
+          await cacheBranch(response.data, db.user, branchVersion.current);
+          if (rebuildLocalBranchRef.current) await rebuildLocalBranchRef.current(response.data, db.user, branchVersion.current);
+          if (!queued.some((entry) => entry.status === "conflict") && syncQueuedCommandsRef.current) {
+            void syncQueuedCommandsRef.current(db.user, branchVersion.current);
+          }
+          return;
+        }
+        await persistBranchCache(response.data, db.user, branchVersion.current);
         setDb((current) => current ? withBranchData(current, response.data, current.user) : current);
         setBranchSyncError("");
       } catch (error) {
@@ -339,7 +416,7 @@ export function StoreProvider({ children }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [db]);
+  }, [db, persistBranchCache]);
   const customerId = db?.user?.role === "customer" ? db.user.customerId : null;
   useEffect(() => {
     if (!customerId) return;
@@ -425,7 +502,12 @@ export function StoreProvider({ children }) {
       .catch((error) => { if (current) setResourcesError(error.message || "Could not load public resources."); });
     return () => { current = false; };
   }, [Boolean(db), platformRole]);
-  const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(""), 2400); }, []);
+  const say = useCallback((m) => {
+    const message = queuedNotice.current ? "Saved on this device. Waiting to sync with MongoDB." : m;
+    queuedNotice.current = false;
+    setToast(message);
+    setTimeout(() => setToast(""), 2400);
+  }, []);
   const up = (fn) => setDb((d) => fn(structuredClone(d)));
   const changeOwnPassword = async (current, next) => {
     const isSuperadmin = db?.user?.role === "superadmin";
@@ -480,36 +562,281 @@ export function StoreProvider({ children }) {
       return "Could not reach the platform service. Check MongoDB and try again.";
     }
   };
+  const rebuildLocalBranch = async (serverData, account, version) => {
+    let projected = withBranchData(db || hydrate(null), serverData, account);
+    const entries = await getBranchQueue(account.tenantId, account.id, account.role);
+    for (const entry of entries) {
+      try {
+        projected = applyOfflineCommand(projected, entry.action, entry.payload, account, entry.createdAt).data;
+      } catch (error) {
+        if (entry.status !== "conflict") {
+          await updateQueuedCommand(entry.id, { status: "conflict", error: error.message || "This action no longer applies to the server data." });
+        }
+      }
+    }
+    const data = branchPayload(projected);
+    await cacheActiveBranch(data, account, version);
+    if (String(currentUserRef.current?.id) === String(account.id)
+      && currentUserRef.current?.role === account.role
+      && String(currentUserRef.current?.tenantId) === String(account.tenantId)) {
+      setDb((current) => current ? withBranchData(current, data, current.user) : current);
+    }
+    await refreshQueue(account);
+    return data;
+  };
+  rebuildLocalBranchRef.current = rebuildLocalBranch;
+  const syncQueuedCommands = async (account, startingVersion = branchVersion.current) => {
+    if (!account || !["admin", "employee"].includes(account.role) || outboxSyncing.current || !navigator.onLine) return;
+    const entries = await refreshQueue(account);
+    if (!entries.length) return;
+    outboxSyncing.current = true;
+    let version = startingVersion;
+    try {
+      for (let index = 0; index < entries.length; index += 1) {
+        const latest = await getBranchQueue(account.tenantId, account.id, account.role);
+        const entry = latest.find((item) => item.id === entries[index].id);
+        if (!entry) continue;
+        if (entry.status === "conflict") break;
+        try {
+          const response = await fetch("/api/branch/commands", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: entry.action,
+              payload: entry.payload,
+              operationId: entry.operationId,
+              offlineTimestamp: entry.createdAt,
+              version: index === 0 ? entry.baseVersion : version,
+            }),
+          });
+          const result = await parseResponse(response, "Could not sync this offline change.");
+          if (String(currentUserRef.current?.id) !== String(account.id)
+            || currentUserRef.current?.role !== account.role
+            || String(currentUserRef.current?.tenantId) !== String(account.tenantId)) return;
+          version = result.version || version;
+          branchVersion.current = version;
+          await acknowledgeBranchCommand(result.data, account, version, entry.id);
+          await rebuildLocalBranch(result.data, account, version);
+          setBranchSyncError("");
+        } catch (error) {
+          if (error.status && error.status < 500) {
+            await updateQueuedCommand(entry.id, { status: "conflict", error: error.message || "The server rejected this change." });
+            if (error.status === 409) {
+              try {
+                const current = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not reload branch data after a conflict.");
+                if (current.initialized) {
+                  version = current.version || version;
+                  branchVersion.current = version;
+                  await cacheBranch(current.data, account, version);
+                  await rebuildLocalBranch(current.data, account, version);
+                }
+              } catch (refreshError) {
+                setBranchSyncError(refreshError.message || error.message || "Could not reload the branch after a sync conflict.");
+                break;
+              }
+            }
+          }
+          setBranchSyncError(error.message || "Could not sync offline changes.");
+          if (error instanceof TypeError || !error.status || error.status >= 500) setOfflineMode(!navigator.onLine);
+          break;
+        }
+      }
+    } finally {
+      outboxSyncing.current = false;
+      await refreshQueue(account);
+    }
+  };
+  syncQueuedCommandsRef.current = syncQueuedCommands;
+  const enqueueOfflineCommand = async (action, payload, account) => {
+    if (action === "employee.create") {
+      setBranchSyncError("Create employee accounts while online; employee passwords are not stored in the offline queue.");
+      return false;
+    }
+    const createdAt = Date.now();
+    const preparedPayload = prepareOfflinePayload(action, payload);
+    let projected;
+    try {
+      projected = applyOfflineCommand(db, action, preparedPayload, account, createdAt);
+    } catch (error) {
+      setBranchSyncError(error.message || "This action cannot be performed offline.");
+      return false;
+    }
+    const operationId = crypto.randomUUID();
+    await queueAndCacheBranch({
+      operationId,
+      tenantId: String(account.tenantId),
+      actorId: String(account.id),
+      role: account.role,
+      baseVersion: branchVersion.current,
+      action,
+      payload: preparedPayload,
+      createdAt,
+    }, branchPayload(projected.data), account, branchVersion.current);
+    setDb((current) => current && String(current.user?.id) === String(account.id)
+      ? withBranchData(current, branchPayload(projected.data), current.user)
+      : current);
+    await refreshQueue(account);
+    queuedNotice.current = true;
+    setBranchSyncError("");
+    return projected.result && typeof projected.result === "object"
+      ? { ...projected.result, queued: true }
+      : { queued: true };
+  };
   const runBranchCommand = async (action, payload) => {
     if (branchSaving.current) {
       setBranchSyncError("Wait for the current branch change to finish.");
       return false;
     }
-    if (!branchReady.current || !["admin", "employee"].includes(db?.user?.role)) {
+    if (!["admin", "employee"].includes(db?.user?.role)) {
       setBranchSyncError("Sign in to a branch account before changing its data.");
       return false;
     }
+    if (!navigator.onLine || offlineMode || !branchReady.current) {
+      if (!offlineMode && !branchReady.current) {
+        setBranchSyncError("Branch sign-in is required before offline changes can be queued.");
+        return false;
+      }
+      setOfflineMode(true);
+      branchSaving.current = true;
+      try {
+        return await enqueueOfflineCommand(action, payload, db.user);
+      } finally {
+        branchSaving.current = false;
+      }
+    }
     branchSaving.current = true;
+    let queuedEntryId;
+    const operationId = crypto.randomUUID();
+    const createdAt = Date.now();
+    const preparedPayload = action === "employee.create" ? structuredClone(payload) : prepareOfflinePayload(action, payload);
     try {
+      const currentQueue = await refreshQueue(db.user);
+      if (currentQueue.some((entry) => entry.status === "conflict")) {
+        setBranchSyncError("Review or discard the conflicting offline change before making more changes.");
+        return false;
+      }
+      if (currentQueue.length) {
+        await syncQueuedCommands(db.user, branchVersion.current);
+        const remaining = await refreshQueue(db.user);
+        if (remaining.length) {
+          setBranchSyncError("Pending offline changes must sync before making another change.");
+          return false;
+        }
+      }
+      if (action !== "employee.create") {
+        queuedEntryId = await queueBranchCommand({
+          operationId,
+          tenantId: String(db.user.tenantId),
+          actorId: String(db.user.id),
+          role: db.user.role,
+          baseVersion: branchVersion.current,
+          action,
+          payload: preparedPayload,
+          createdAt,
+        });
+      }
       const requestStartedAt = Date.now();
       const response = await fetch("/api/branch/commands", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, payload, version: branchVersion.current }),
+        body: JSON.stringify({ action, payload: preparedPayload, version: branchVersion.current, operationId }),
       });
       const result = await parseResponse(response, "Could not save this change to MongoDB.");
+      if (String(currentUserRef.current?.id) !== String(db.user.id)
+        || currentUserRef.current?.role !== db.user.role
+        || String(currentUserRef.current?.tenantId) !== String(db.user.tenantId)) return false;
       syncServerClock(result.serverTime, requestStartedAt);
       branchVersion.current = result.version || branchVersion.current;
+      await cacheBranch(result.data, db.user, branchVersion.current);
+      await removeQueuedCommand(queuedEntryId);
+      await refreshQueue(db.user);
       setBranchSyncError("");
       setDb((current) => current ? withBranchData(current, result.data, current.user) : current);
       return result.result && Object.keys(result.result).length ? result.result : true;
     } catch (error) {
+      if (queuedEntryId) {
+        if (error.status && error.status < 500) {
+          await updateQueuedCommand(queuedEntryId, { status: "conflict", error: error.message || "The server rejected this change." });
+        }
+        await refreshQueue(db.user);
+      }
+      if ((error instanceof TypeError || error.status >= 500) && queuedEntryId) {
+        try {
+          const projected = applyOfflineCommand(db, action, preparedPayload, db.user, createdAt);
+          await cacheBranch(branchPayload(projected.data), db.user, branchVersion.current);
+          setDb((current) => current && String(current.user?.id) === String(db.user.id)
+            ? withBranchData(current, branchPayload(projected.data), current.user)
+            : current);
+          setOfflineMode(true);
+          queuedNotice.current = true;
+          setBranchSyncError("");
+          return projected.result && typeof projected.result === "object"
+            ? { ...projected.result, queued: true }
+            : { queued: true };
+        } catch (offlineError) {
+          await updateQueuedCommand(queuedEntryId, { status: "conflict", error: offlineError.message || "Could not apply this action locally." });
+          await refreshQueue(db.user);
+          setBranchSyncError(offlineError.message || "This action could not be applied to the offline workspace.");
+          return false;
+        }
+      }
+      if (error instanceof TypeError && action === "employee.create") {
+        setBranchSyncError("Employee account creation needs an online connection and was not saved locally. Try again when reconnected.");
+        return false;
+      }
       setBranchSyncError(error.message || "Could not save this change to MongoDB.");
       return false;
     } finally {
       branchSaving.current = false;
     }
   };
+  const hasPendingOfflineCommands = offlineQueue.some((entry) => entry.status === "pending");
+  useEffect(() => {
+    const account = db?.user;
+    if (!account || !["admin", "employee"].includes(account.role) || (!offlineMode && !hasPendingOfflineCommands)) return;
+    let active = true;
+    const reconnect = async () => {
+      if (!navigator.onLine || outboxSyncing.current) return;
+      try {
+        const { account: serverAccount } = await parseResponse(
+          await fetch("/api/auth/session", { cache: "no-store" }),
+          "Could not verify the branch sign-in session.",
+        );
+        if (!serverAccount || String(serverAccount.id) !== String(account.id)
+          || serverAccount.role !== account.role || String(serverAccount.tenantId) !== String(account.tenantId)) {
+          setBranchSyncError("Sign in again online with the same branch account before syncing local changes.");
+          return;
+        }
+        const response = await parseResponse(
+          await fetch("/api/branch/data", { cache: "no-store" }),
+          "Could not reload branch data before syncing.",
+        );
+        if (!response.initialized) throw new Error("Branch workspace is not initialized.");
+        if (!active) return;
+        branchVersion.current = response.version || 0;
+        branchReady.current = true;
+        await persistBranchCache(response.data, serverAccount, branchVersion.current);
+        if (rebuildLocalBranchRef.current) {
+          await rebuildLocalBranchRef.current(response.data, serverAccount, branchVersion.current);
+        } else {
+          setDb((current) => current ? withBranchData(current, response.data, serverAccount) : current);
+        }
+        setOfflineMode(false);
+        setBranchSyncError("");
+        await syncQueuedCommands(serverAccount, branchVersion.current);
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof TypeError || error.status === 503) setOfflineMode(true);
+        setBranchSyncError(error.message || "Could not reconnect to the branch service.");
+      }
+    };
+    void reconnect();
+    const timer = setInterval(() => { void reconnect(); }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [db?.user?.id, db?.user?.role, db?.user?.tenantId, offlineMode, networkOnline, hasPendingOfflineCommands, persistBranchCache]);
 
   const api = {
     db, say, changeOwnPassword, setAccountPassword,
@@ -529,6 +856,7 @@ export function StoreProvider({ children }) {
         up((data) => { data.user = account; return data; });
       } else if (account.role === "customer") {
         const dashboard = await parseResponse(await fetch("/api/customer/dashboard", { cache: "no-store" }), "Could not load customer information.");
+        currentUserRef.current = account;
         setDb(customerView(dashboard, account));
       } else {
         let response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not load branch data.");
@@ -542,9 +870,15 @@ export function StoreProvider({ children }) {
         }
         branchVersion.current = response.version || 0;
         branchReady.current = true;
+        currentUserRef.current = account;
+        await persistBranchCache(response.data, account, branchVersion.current);
+        await refreshQueue(account);
         localStorage.removeItem("gz-demo-v2");
+        setOfflineMode(false);
         setBranchSyncError("");
         setDb((current) => current && withBranchData(current, response.data, account));
+        if (rebuildLocalBranchRef.current) await rebuildLocalBranchRef.current(response.data, account, branchVersion.current);
+        if (syncQueuedCommandsRef.current) void syncQueuedCommandsRef.current(account, branchVersion.current);
       }
       setAuthReady(true);
     },
@@ -552,7 +886,40 @@ export function StoreProvider({ children }) {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("The sign-in session could not be cleared.");
       branchReady.current = false;
+      currentUserRef.current = null;
+      await clearCachedBranch();
+      setOfflineMode(false);
       up((data) => { data.user = null; return data; });
+    },
+    offlineMode,
+    networkOnline,
+    offlineQueue,
+    discardOfflineCommand: async (id) => {
+      const account = db?.user;
+      try {
+        await removeQueuedCommand(id);
+        const server = await getServerBranch();
+        if (server && account && rebuildLocalBranchRef.current) {
+          await rebuildLocalBranchRef.current(server.data, account, server.version);
+        } else if (navigator.onLine && account) {
+          const response = await parseResponse(await fetch("/api/branch/data", { cache: "no-store" }), "Could not reload branch data after discarding a change.");
+          if (!response.initialized) throw new Error("Branch workspace is not initialized.");
+          branchVersion.current = response.version || 0;
+          await persistBranchCache(response.data, account, branchVersion.current);
+          if (rebuildLocalBranchRef.current) await rebuildLocalBranchRef.current(response.data, account, branchVersion.current);
+        } else {
+          throw new Error("The confirmed branch snapshot is missing. Reconnect before discarding this change.");
+        }
+      } catch (error) {
+        setBranchSyncError(error.message || "Could not discard the offline change.");
+      }
+    },
+    retryOfflineCommand: async (id) => {
+      if (!navigator.onLine || !branchReady.current) return false;
+      await updateQueuedCommand(id, { status: "pending", error: "", baseVersion: branchVersion.current });
+      await refreshQueue(db?.user);
+      if (syncQueuedCommandsRef.current) await syncQueuedCommandsRef.current(db?.user, branchVersion.current);
+      return true;
     },
     topUp: (customerId, amount, method, ref) => runBranchCommand("wallet.topup", { customerId, amount, method, ref }),
     sellPackage: (customerId, pkg, method) => runBranchCommand("package.sell", { customerId, packageId: pkg.id, method }),

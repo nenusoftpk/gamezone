@@ -149,7 +149,7 @@ export default function Board() {
 
       {endFor && (() => { const a = endFor.active, c = db.customers.find((x) => x.id === a.customerId), t = Math.round(cost(a, now)), walletUsed = Math.min(c.balance, t), due = t - walletUsed; return (
         <Modal title={`End session · ${endFor.name}`} onClose={() => setEndFor(null)}
-          foot={<><button className="btn" onClick={() => setEndFor(null)}>Keep playing</button><button className="btn danger" onClick={async () => { const result = await end(endFor.id); if (!result) return say("Unable to end session"); setEndFor(null); say(result.due ? "Session ended; bill is ready for checkout" : `Settled ${money(result.amount)} from wallet`); }}>End session</button></>}>
+          foot={<><button className="btn" onClick={() => setEndFor(null)}>Keep playing</button><button className="btn danger" onClick={async () => { const result = await end(endFor.id); if (!result) return say("Unable to end session"); setEndFor(null); if (result.queued) return say("Session end queued"); say(result.due ? "Session ended; bill is ready for checkout" : `Settled ${money(result.amount)} from wallet`); }}>End session</button></>}>
           <div className="receipt">
             <div><span>Player</span><b>{c.name}</b></div><div><span>Duration</span><b>{clock(elapsed(a, now))}</b></div>
             <div><span>Rate</span><b>{a.rateUnit === "hour" ? `${money(a.ratePerHour ?? a.rate)}/hour` : a.rateUnit === "half_hour" ? `${money(a.ratePer30Minutes ?? a.rate / 2)}/30 min` : `${money(a.ratePerMinute ?? a.rate / 60)}/min`}</b></div><div><span>Play bill</span><b>{money(t)}</b></div>

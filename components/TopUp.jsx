@@ -20,6 +20,11 @@ export default function TopUp({ initial, onClose }) {
         setError("Only active members can top up. Check the customer's membership and try again.");
         return;
       }
+      if (result.queued) {
+        onClose();
+        say("Wallet top-up queued");
+        return;
+      }
       say(`${money(amt)} added to wallet`);
       setRc({ no: result.no, t: Date.now(), name: customer.name, what: "Top-up", detail: money(amt), method: m, ref: ref.trim(), balance: customer.balance + +amt, by: db.user.name });
     } finally {

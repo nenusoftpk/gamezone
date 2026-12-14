@@ -21,7 +21,7 @@ const NAV = {
   superadmin: [["Platform", [["/platform", "Overview", "chart"], ["/tenants", "Branches", "building"], ["/plans", "Plans", "box"], ["/subscriptions", "Payments", "wallet"], ["/resources", "Downloads & demos", "file"], ["/platform-audit", "Platform audit", "shield"], ["/account", "Change password", "shield"]]]],
 };
 export default function Shell({ children }) {
-  const { db, logout, say, authReady, branchSyncError } = useStore();
+  const { db, logout, say, authReady, branchSyncError, offlineMode, networkOnline, offlineQueue, discardOfflineCommand, retryOfflineCommand } = useStore();
   const path = usePathname(), router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const role = db?.user?.role;
@@ -72,7 +72,26 @@ export default function Shell({ children }) {
           }}><Icon n="out" />Sign out</button>
         </div>
       </aside>
-      <main className="main">{branchSyncError && role !== "superadmin" && <div className="callout warn" role="alert">{branchSyncError}</div>}{children}<TableEnhancer /></main>
+      <main className="main">
+        {role !== "superadmin" && (offlineMode || offlineQueue.length > 0) && <section className="callout warn" role="status">
+          <b>{offlineMode || !networkOnline ? "Offline workspace" : "Offline changes awaiting sync"}</b>
+          <p>Changes update this device immediately. They are still pending server confirmation and may need review if another user changed the branch.</p>
+          {!!offlineQueue.length && <details>
+            <summary>{offlineQueue.length} queued action{offlineQueue.length === 1 ? "" : "s"}</summary>
+            <ul>{offlineQueue.map((entry) => <li key={entry.id}>
+              <b>{entry.action}</b> · {new Date(entry.createdAt).toLocaleString()}
+              {entry.error && <div>{entry.error}</div>}
+              {entry.status === "conflict" && <pre>{JSON.stringify(entry.payload, null, 2)}</pre>}
+              <div className="line">
+                {entry.status === "conflict" && <button className="btn sm" disabled={offlineMode || !networkOnline} onClick={() => retryOfflineCommand(entry.id)}>Retry after review</button>}
+                <button className="btn sm danger" onClick={() => discardOfflineCommand(entry.id)}>Discard</button>
+              </div>
+            </li>)}</ul>
+          </details>}
+        </section>}
+        {branchSyncError && role !== "superadmin" && <div className="callout warn" role="alert">{branchSyncError}</div>}
+        {children}<TableEnhancer />
+      </main>
     </div>
   );
 }

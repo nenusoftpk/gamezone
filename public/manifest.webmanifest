@@ -1,0 +1,9 @@
+{
+  "name": "Gaming Zone Manager",
+  "short_name": "Gaming Zone",
+  "description": "Branch workspace for gaming zone operations",
+  "start_url": "/login",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020"
+}
