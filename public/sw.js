@@ -1,8 +1,36 @@
-const CACHE_NAME = "gaming-zone-static-v1";
-const STATIC_PATHS = ["/manifest.webmanifest", "/login", "/board"];
+const CACHE_NAME = "gaming-zone-static-v2";
+const STATIC_PATHS = [
+  "/manifest.webmanifest",
+  "/login",
+  "/account",
+  "/audit",
+  "/board",
+  "/cafe-orders",
+  "/cash",
+  "/checkout",
+  "/customers",
+  "/dashboard",
+  "/employees",
+  "/expenses",
+  "/history",
+  "/inventory",
+  "/loans",
+  "/packages",
+  "/refund-requests",
+  "/refunds",
+  "/reports",
+  "/revenue",
+  "/sell-package",
+  "/settings",
+  "/stations",
+];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_PATHS)));
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => Promise.all(
+    STATIC_PATHS.map((path) => cache.add(path).catch((error) => {
+      console.warn("Could not pre-cache offline page:", path, error?.name || "UnknownError");
+    })),
+  )));
   self.skipWaiting();
 });
 
@@ -49,6 +77,6 @@ self.addEventListener("fetch", (event) => {
         }
       }
       return response;
-    }).catch(async () => (await caches.match(request)) || (await caches.match("/")) || Response.error()));
+    }).catch(async () => (await caches.match(request)) || (await caches.match("/board")) || (await caches.match("/login")) || Response.error()));
   }
 });
