@@ -21,7 +21,7 @@ const NAV = {
   superadmin: [["Platform", [["/platform", "Overview", "chart"], ["/tenants", "Branches", "building"], ["/plans", "Plans", "box"], ["/subscriptions", "Payments", "wallet"], ["/resources", "Downloads & demos", "file"], ["/platform-audit", "Platform audit", "shield"], ["/account", "Change password", "shield"]]]],
 };
 export default function Shell({ children }) {
-  const { db, logout, say, authReady, branchSyncError, offlineMode, networkOnline, offlineQueue, discardOfflineCommand, retryOfflineCommand } = useStore();
+  const { db, logout, say, authReady, branchSyncError, offlineMode, networkOnline, offlineQueue, isSyncing, syncOfflineChanges, discardOfflineCommand, retryOfflineCommand } = useStore();
   const path = usePathname(), router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const role = db?.user?.role;
@@ -44,6 +44,19 @@ export default function Shell({ children }) {
   }, [drawerOpen]);
   if (!authReady || !db?.user || !allowed) return <div className="boot">Loading…</div>;
   const u = db.user;
+  const isBranchStaff = role === "admin" || role === "employee";
+  const hasSyncConflict = offlineQueue.some((entry) => entry.status === "conflict");
+  const syncStatus = offlineMode || !networkOnline
+    ? "Offline — changes are saved on this device"
+    : isSyncing
+      ? "Syncing changes with the server…"
+      : hasSyncConflict
+        ? "Sync needs review"
+        : offlineQueue.length
+          ? `${offlineQueue.length} change${offlineQueue.length === 1 ? "" : "s"} waiting to sync`
+          : branchSyncError
+            ? "Sync could not be confirmed"
+            : "Sync complete — all changes are confirmed";
   return (
     <div className="shell">
       <header className="mobile-topbar">
@@ -73,9 +86,14 @@ export default function Shell({ children }) {
         </div>
       </aside>
       <main className="main">
-        {role !== "superadmin" && (offlineMode || offlineQueue.length > 0) && <section className="callout warn" role="status">
-          <b>{offlineMode || !networkOnline ? "Offline workspace" : "Offline changes awaiting sync"}</b>
-          <p>Changes update this device immediately. They are still pending server confirmation and may need review if another user changed the branch.</p>
+        {isBranchStaff && <section className={"callout" + (offlineMode || !networkOnline || offlineQueue.length > 0 || branchSyncError ? " warn" : "")} role="status">
+          <div className="line">
+            <b>{syncStatus}</b>
+            {!!offlineQueue.length && !hasSyncConflict && <button className="btn sm" disabled={offlineMode || !networkOnline || isSyncing} onClick={syncOfflineChanges}>
+              {isSyncing ? "Syncing…" : "Sync now"}
+            </button>}
+          </div>
+          {(offlineMode || offlineQueue.length > 0) && <p>Changes update this device immediately. They are still pending server confirmation and may need review if another user changed the branch.</p>}
           {!!offlineQueue.length && <details>
             <summary>{offlineQueue.length} queued action{offlineQueue.length === 1 ? "" : "s"}</summary>
             <ul>{offlineQueue.map((entry) => <li key={entry.id}>

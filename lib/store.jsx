@@ -256,6 +256,7 @@ export function StoreProvider({ children }) {
   const [offlineMode, setOfflineMode] = useState(false);
   const [networkOnline, setNetworkOnline] = useState(true);
   const [offlineQueue, setOfflineQueue] = useState([]);
+  const [isSyncing, setIsSyncing] = useState(false);
   const branchReady = useRef(false);
   const branchVersion = useRef(0);
   const branchSaving = useRef(false);
@@ -590,6 +591,7 @@ export function StoreProvider({ children }) {
     const entries = await refreshQueue(account);
     if (!entries.length) return;
     outboxSyncing.current = true;
+    setIsSyncing(true);
     let version = startingVersion;
     try {
       for (let index = 0; index < entries.length; index += 1) {
@@ -643,6 +645,7 @@ export function StoreProvider({ children }) {
       }
     } finally {
       outboxSyncing.current = false;
+      setIsSyncing(false);
       await refreshQueue(account);
     }
   };
@@ -894,6 +897,18 @@ export function StoreProvider({ children }) {
     offlineMode,
     networkOnline,
     offlineQueue,
+    isSyncing,
+    syncOfflineChanges: async () => {
+      const account = db?.user;
+      if (!account || !networkOnline || offlineMode || outboxSyncing.current) return false;
+      try {
+        await syncQueuedCommands(account, branchVersion.current);
+        return true;
+      } catch (error) {
+        setBranchSyncError(error.message || "Could not sync offline changes.");
+        return false;
+      }
+    },
     discardOfflineCommand: async (id) => {
       const account = db?.user;
       try {
