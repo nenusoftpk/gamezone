@@ -2,10 +2,15 @@
   "name": "gaming-zone-manager",
   "version": "1.0.0",
   "private": true,
+  "description": "Gaming Zone management desktop application",
+  "author": "NenuSoft",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "desktop": "electron .",
+    "desktop:build": "electron-builder --win"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -14,5 +19,33 @@
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.nenusoft.gamezone",
+    "productName": "Gaming Zone",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }

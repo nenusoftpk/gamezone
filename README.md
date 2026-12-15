@@ -10,6 +10,22 @@ npm run dev      # http://localhost:3000
 npm run build && npm start
 ```
 
+## Desktop app
+The Electron desktop app opens `https://gamezone.nenusoft.com/`.
+
+```bash
+npm install
+npm run desktop
+```
+
+To build the Windows installer:
+
+```bash
+npm run desktop:build
+```
+
+The installer is created in `dist-electron/`.
+
 ## Structure
 - `app/login` role picker (demo login)
 - `app/(app)/board | customers | history | dashboard | stations | tenants` role pages inside the sidebar shell; employees and admins choose per-minute, 30-minute, or hourly billing, wallet funds are automatically applied at session end, and any remainder is payable at checkout; admins manage station rates

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gaming Zone - Connection Required</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, Segoe UI, sans-serif; }
+      body {
+        min-height: 100vh;
+        margin: 0;
+        display: grid;
+        place-items: center;
+        background: #0b1020;
+        color: #f8fafc;
+      }
+      main {
+        width: min(480px, calc(100% - 48px));
+        text-align: center;
+      }
+      h1 { margin-bottom: 8px; font-size: 28px; }
+      p { margin: 0 0 24px; color: #a9b1c3; }
+      button {
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 18px;
+        background: #7c3aed;
+        color: white;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Cannot reach Gaming Zone</h1>
+      <p>Check your internet connection, then try again.</p>
+      <button onclick="window.location.href='https://gamezone.nenusoft.com/'">Try again</button>
+    </main>
+  </body>
+</html>
