@@ -3,7 +3,3 @@ node_modules
 .env*
 !.env.example
 dist/
-dist-electron/
-dist-electron-final/
-release/
-release-with-icon/
