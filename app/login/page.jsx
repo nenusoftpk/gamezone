@@ -108,10 +108,6 @@ export default function Login() {
         <h1>Every station, every minute, accounted for.</h1>
         <p>Prepaid wallets, live PS5 timers and automatic billing for your gaming zone.</p>
         <div className="hero-stats"><div><b>8</b><span>stations</span></div><div><b>Rs 300</b><span>per hour from</span></div><div><b>0</b><span>missed minutes</span></div></div>
-        <div className="public-links" aria-label="App downloads and demo videos">
-          {downloadCards("download-grid")}
-          {resourcesError && <p className="callout warn" role="alert">{resourcesError}</p>}
-        </div>
       </section>
       <section className="roles">
         <form className="lf" onSubmit={submit} noValidate>
@@ -125,7 +121,10 @@ export default function Login() {
           <button type="button" className="eye fp" onClick={() => setFp(true)}>Forgot password?</button>
           {err && <div className="callout warn" role="alert">{err}</div>}
           <button className="btn primary full lg" disabled={busy || !db}><Icon n="login" />{busy ? "Signing in…" : "Sign in"}</button>
-          <div className="form-downloads" aria-label="App downloads">{downloadCards("download-grid")}</div>
+          <div className="form-downloads" aria-label="App downloads">
+            {downloadCards("download-grid")}
+            {resourcesError && <p className="callout warn" role="alert">{resourcesError}</p>}
+          </div>
           {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Demo Login"}</button>}
           {demoError && <small className="callout warn" role="alert">{demoError}</small>}
           <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Watch demo videos</Link>
