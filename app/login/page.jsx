@@ -122,15 +122,9 @@ export default function Login() {
           <button type="button" className="eye fp" onClick={() => setFp(true)}>Forgot password?</button>
           {err && <div className="callout warn" role="alert">{err}</div>}
           <button className="btn primary full lg" disabled={busy || !db}><Icon n="login" />{busy ? "Signing in…" : "Sign in"}</button>
+          {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Admin demo login"}</button>}
+          {demoError && <small className="callout warn" role="alert">{demoError}</small>}
           <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Watch demo videos</Link>
-          <div className="demo">
-            <span>Demo accounts. Tap one to fill the form:</span>
-            <div className="chips">
-              {demoCredentials?.employee && <button type="button" className="chip" disabled={busy} onClick={() => { setU(demoCredentials.employee.username); setP(demoCredentials.employee.password); setErr(""); }}>Employee</button>}
-              {demoCredentials?.admin && <button type="button" className="chip" disabled={busy || !db} onClick={loginAsDemoAdmin}>{busy ? "Signing in…" : "Admin demo login"}</button>}
-            </div>
-            {demoError && <small className="callout warn" role="alert">{demoError}</small>}
-          </div>
         </form>
       </section>
       {fp && <Modal title="Forgot password" onClose={() => setFp(false)} foot={<button className="btn primary" onClick={() => setFp(false)}>Got it</button>}><p className="muted">Employees: ask your branch admin to reset your password from the Employees screen. Branch admins: contact the platform team if you cannot sign in.</p></Modal>}
