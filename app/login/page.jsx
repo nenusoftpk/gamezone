@@ -121,13 +121,13 @@ export default function Login() {
           <button type="button" className="eye fp" onClick={() => setFp(true)}>Forgot password?</button>
           {err && <div className="callout warn" role="alert">{err}</div>}
           <button className="btn primary full lg" disabled={busy || !db}><Icon n="login" />{busy ? "Signing in…" : "Sign in"}</button>
+          {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Open Demo Workspace"}</button>}
+          {demoError && <small className="callout warn" role="alert">{demoError}</small>}
+          <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Watch Product Overview</Link>
           <div className="form-downloads" aria-label="App downloads">
             {downloadCards("download-grid")}
             {resourcesError && <p className="callout warn" role="alert">{resourcesError}</p>}
           </div>
-          {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Demo Login"}</button>}
-          {demoError && <small className="callout warn" role="alert">{demoError}</small>}
-          <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Watch demo videos</Link>
         </form>
       </section>
       {fp && <Modal title="Forgot password" onClose={() => setFp(false)} foot={<button className="btn primary" onClick={() => setFp(false)}>Got it</button>}><p className="muted">Employees: ask your branch admin to reset your password from the Employees screen. Branch admins: contact the platform team if you cannot sign in.</p></Modal>}
