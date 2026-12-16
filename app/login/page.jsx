@@ -84,6 +84,23 @@ export default function Login() {
     setP(admin.password);
     void submit(null, admin);
   };
+  const downloadCards = (className) => (
+    <div className={className}>
+      {[
+        { label: "Mobile app", detail: "Download for mobile", url: db?.resources?.mobileUrl, icon: "mobile", style: "mobile" },
+        { label: "Desktop app", detail: "Install on desktop", url: db?.resources?.desktopUrl, icon: "desktop", style: "desktop" },
+      ].map(({ label, detail, url, icon, style }) => {
+        const content = <>
+          <span className={"download-icon " + style}><Icon n={icon} size={21} /></span>
+          <span className="download-copy"><strong>{label}</strong><small>{url ? detail : "Coming soon"}</small></span>
+          <span className="download-arrow"><Icon n="download" size={18} /></span>
+        </>;
+        return url
+          ? <a className="download-card" key={label} href={url} target="_blank" rel="noopener noreferrer">{content}</a>
+          : <button className="download-card" key={label} type="button" disabled title="Download link not configured">{content}</button>;
+      })}
+    </div>
+  );
   return (
     <div className="login">
       <section className="hero"><div className="hero-art"><Image src="/images/login-gaming.png" alt="A wireless gaming controller lit in blue and purple" fill priority sizes="(max-width: 960px) 100vw, 55vw" className="hero-photo" /></div>
@@ -92,21 +109,7 @@ export default function Login() {
         <p>Prepaid wallets, live PS5 timers and automatic billing for your gaming zone.</p>
         <div className="hero-stats"><div><b>8</b><span>stations</span></div><div><b>Rs 300</b><span>per hour from</span></div><div><b>0</b><span>missed minutes</span></div></div>
         <div className="public-links" aria-label="App downloads and demo videos">
-          <div className="download-grid">
-            {[
-              { label: "Mobile app", detail: "Download for mobile", url: db?.resources?.mobileUrl, icon: "mobile", style: "mobile" },
-              { label: "Desktop app", detail: "Install on desktop", url: db?.resources?.desktopUrl, icon: "desktop", style: "desktop" },
-            ].map(({ label, detail, url, icon, style }) => {
-              const content = <>
-                <span className={"download-icon " + style}><Icon n={icon} size={21} /></span>
-                <span className="download-copy"><strong>{label}</strong><small>{url ? detail : "Coming soon"}</small></span>
-                <span className="download-arrow"><Icon n="download" size={18} /></span>
-              </>;
-              return url
-                ? <a className="download-card" key={label} href={url} target="_blank" rel="noopener noreferrer">{content}</a>
-                : <button className="download-card" key={label} type="button" disabled title="Download link not configured">{content}</button>;
-            })}
-          </div>
+          {downloadCards("download-grid")}
           {resourcesError && <p className="callout warn" role="alert">{resourcesError}</p>}
         </div>
       </section>
@@ -122,7 +125,8 @@ export default function Login() {
           <button type="button" className="eye fp" onClick={() => setFp(true)}>Forgot password?</button>
           {err && <div className="callout warn" role="alert">{err}</div>}
           <button className="btn primary full lg" disabled={busy || !db}><Icon n="login" />{busy ? "Signing in…" : "Sign in"}</button>
-          {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Admin demo login"}</button>}
+          <div className="form-downloads" aria-label="App downloads">{downloadCards("download-grid")}</div>
+          {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Demo Login"}</button>}
           {demoError && <small className="callout warn" role="alert">{demoError}</small>}
           <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Watch demo videos</Link>
         </form>

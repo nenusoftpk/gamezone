@@ -1832,6 +1832,59 @@ body {
   opacity: .55
 }
 
+.form-downloads {
+  margin-top: 10px
+}
+
+.form-downloads .download-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px
+}
+
+.form-downloads .download-card {
+  min-height: 62px;
+  padding: 8px;
+  border-color: var(--line);
+  background: #fff;
+  color: var(--ink);
+  backdrop-filter: none;
+  box-shadow: 0 4px 12px rgba(16, 19, 31, .06)
+}
+
+.form-downloads .download-card:not(:disabled):hover {
+  border-color: #ff9d82;
+  background: #fff8f5;
+  box-shadow: 0 8px 18px rgba(255, 90, 54, .12)
+}
+
+.form-downloads .download-card:disabled {
+  background: #f7f8fb;
+  color: var(--mu)
+}
+
+.form-downloads .download-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px
+}
+
+.form-downloads .download-copy strong {
+  color: var(--ink);
+  font-size: 12px
+}
+
+.form-downloads .download-copy small {
+  color: var(--mu);
+  font-size: 10px
+}
+
+.form-downloads .download-arrow {
+  width: 24px;
+  height: 24px;
+  color: var(--ink);
+  background: #f2f3f7
+}
+
 .public-link {
   font-size: 13px;
   padding: 10px 14px;
