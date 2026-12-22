@@ -1395,6 +1395,18 @@ label input {
   margin: 14px 0 0
 }
 
+.signup-login {
+  margin: 12px 0 0;
+  color: var(--mu);
+  text-align: center;
+  font-size: 13px
+}
+
+.signup-login a {
+  color: var(--brand);
+  font-weight: 600
+}
+
 .lf input {
   padding: 12px 14px
 }

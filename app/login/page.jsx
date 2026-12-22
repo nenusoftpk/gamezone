@@ -121,6 +121,7 @@ export default function Login() {
           <button type="button" className="eye fp" onClick={() => setFp(true)}>Forgot password?</button>
           {err && <div className="callout warn" role="alert">{err}</div>}
           <button className="btn primary full lg" disabled={busy || !db}><Icon n="login" />{busy ? "Signing in…" : "Sign in"}</button>
+          <p className="signup-login">New gaming business? <Link href="/signup">Create an account</Link></p>
           {demoCredentials?.admin && <button type="button" className="btn demo-form-link" disabled={busy || !db} onClick={loginAsDemoAdmin}><Icon n="login" />{busy ? "Signing in…" : "Demo Login"}</button>}
           {demoError && <small className="callout warn" role="alert">{demoError}</small>}
           <Link className="btn demo-form-link" href="/demo-videos"><Icon n="video" />Demo Videos</Link>

@@ -2,6 +2,7 @@
 
 PS5 station board, prepaid customer wallets, automatic play-time billing, admin dashboard and superadmin branch control.
 Customer, employee, branch-admin, and superadmin accounts use MongoDB-backed authentication.
+Gaming businesses can create a tenant account at `/signup`; registration creates a branch-admin login on the Basic plan (or the first available plan) with a 14-day trial and signs the owner in.
 
 ## Run
 ```bash
