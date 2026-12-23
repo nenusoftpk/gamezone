@@ -5,6 +5,7 @@ import { getDemoVideoSource, isSecureWebUrl } from "@/lib/resources";
 import { DAY, MIN, stationRates } from "@/lib/billing";
 import { acknowledgeBranchCommand, cacheActiveBranch, cacheBranch, clearCachedBranch, getBranchQueue, getCachedBranch, getServerBranch, queueAndCacheBranch, queueBranchCommand, removeQueuedCommand, updateQueuedCommand } from "@/lib/offline-db";
 import { applyOfflineCommand, prepareOfflinePayload } from "@/lib/offline-commands";
+import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
 
 export { DAY, MEMBERSHIP_DAYS, MEMBER_DISCOUNT, MIN, RATES, cost, customerRates, elapsed, isActiveMember, stationRates } from "@/lib/billing";
 export const GAMES = ["EA FC 26", "Tekken 8", "Spider-Man 2", "God of War Ragnarök", "UFC 5", "Gran Turismo 7", "It Takes Two", "Call of Duty"];
@@ -587,6 +588,16 @@ export function StoreProvider({ children }) {
     return data;
   };
   rebuildLocalBranchRef.current = rebuildLocalBranch;
+  const restoreConfirmedBranch = async (account) => {
+    const current = await parseResponse(
+      await fetch("/api/branch/data", { cache: "no-store" }),
+      "Could not reload the branch after rejecting a station.",
+    );
+    if (!current.initialized) throw new Error("Branch workspace is not initialized.");
+    branchVersion.current = current.version || 0;
+    await persistBranchCache(current.data, account, branchVersion.current);
+    await rebuildLocalBranch(current.data, account, branchVersion.current);
+  };
   const syncQueuedCommands = async (account, startingVersion = branchVersion.current) => {
     if (!account || !["admin", "employee"].includes(account.role) || outboxSyncing.current || !navigator.onLine) return;
     const entries = await refreshQueue(account);
@@ -599,7 +610,19 @@ export function StoreProvider({ children }) {
         const latest = await getBranchQueue(account.tenantId, account.id, account.role);
         const entry = latest.find((item) => item.id === entries[index].id);
         if (!entry) continue;
-        if (entry.status === "conflict") break;
+        if (entry.status === "conflict") {
+          if (entry.error === STATION_LIMIT_REACHED_MESSAGE) {
+            await removeQueuedCommand(entry.id);
+            try {
+              await restoreConfirmedBranch(account);
+              setBranchSyncError("");
+              say(STATION_LIMIT_REACHED_MESSAGE);
+            } catch (error) {
+              setBranchSyncError(error.message || "Could not restore the confirmed station list.");
+            }
+          }
+          break;
+        }
         try {
           const response = await fetch("/api/branch/commands", {
             method: "POST",
@@ -622,6 +645,17 @@ export function StoreProvider({ children }) {
           await rebuildLocalBranch(result.data, account, version);
           setBranchSyncError("");
         } catch (error) {
+          if (entry.action === "station.create" && error.status === 403 && error.message === STATION_LIMIT_REACHED_MESSAGE) {
+            await removeQueuedCommand(entry.id);
+            try {
+              await restoreConfirmedBranch(account);
+              setBranchSyncError("");
+              say(STATION_LIMIT_REACHED_MESSAGE);
+            } catch (refreshError) {
+              setBranchSyncError(refreshError.message || STATION_LIMIT_REACHED_MESSAGE);
+            }
+            break;
+          }
           if (error.status && error.status < 500) {
             await updateQueuedCommand(entry.id, { status: "conflict", error: error.message || "The server rejected this change." });
             if (error.status === 409) {
@@ -663,7 +697,7 @@ export function StoreProvider({ children }) {
       projected = applyOfflineCommand(db, action, preparedPayload, account, createdAt);
     } catch (error) {
       setBranchSyncError(error.message || "This action cannot be performed offline.");
-      return false;
+      return action === "station.create" ? error.message || "Could not add station." : false;
     }
     const operationId = crypto.randomUUID();
     await queueAndCacheBranch({
@@ -719,6 +753,21 @@ export function StoreProvider({ children }) {
     const preparedPayload = action === "employee.create" ? structuredClone(payload) : prepareOfflinePayload(action, payload);
     try {
       const currentQueue = await refreshQueue(db.user);
+      if (action === "station.create") {
+        const rejectedStation = currentQueue.find((entry) => entry.status === "conflict"
+          && entry.error === STATION_LIMIT_REACHED_MESSAGE);
+        if (rejectedStation) {
+          await removeQueuedCommand(rejectedStation.id);
+          await refreshQueue(db.user);
+          try {
+            await restoreConfirmedBranch(db.user);
+            setBranchSyncError("");
+          } catch (error) {
+            setBranchSyncError(error.message || "Could not restore the confirmed station list.");
+          }
+          return STATION_LIMIT_REACHED_MESSAGE;
+        }
+      }
       if (currentQueue.some((entry) => entry.status === "conflict")) {
         setBranchSyncError("Review or discard the conflicting offline change before making more changes.");
         return false;
@@ -762,6 +811,17 @@ export function StoreProvider({ children }) {
       setDb((current) => current ? withBranchData(current, result.data, current.user) : current);
       return result.result && Object.keys(result.result).length ? result.result : true;
     } catch (error) {
+      if (action === "station.create" && error.status === 403 && error.message === STATION_LIMIT_REACHED_MESSAGE) {
+        if (queuedEntryId) await removeQueuedCommand(queuedEntryId);
+        await refreshQueue(db.user);
+        try {
+          await restoreConfirmedBranch(db.user);
+          setBranchSyncError("");
+        } catch (refreshError) {
+          setBranchSyncError(refreshError.message || STATION_LIMIT_REACHED_MESSAGE);
+        }
+        return STATION_LIMIT_REACHED_MESSAGE;
+      }
       if (queuedEntryId) {
         if (error.status && error.status < 500) {
           await updateQueuedCommand(queuedEntryId, { status: "conflict", error: error.message || "The server rejected this change." });

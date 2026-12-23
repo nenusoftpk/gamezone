@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useStore, RATES, money } from "@/lib/store";
 import { Modal, PageHead } from "@/components/ui";
+import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
 
 const EMPTY_FORM = { name: "", room: "", model: "", perMinute: "5", per30Minutes: "150", perHour: "300" };
 const asRates = (form) => ({
@@ -11,7 +12,7 @@ const asRates = (form) => ({
 });
 
 export default function Stations() {
-  const { db, addStation, setStation, setStationPower, deleteStation, say } = useStore();
+  const { db, addStation, setStation, setStationPower, deleteStation, say, offlineQueue, discardOfflineCommand } = useStore();
   const [adding, setAdding] = useState(false), [editing, setEditing] = useState(null), [deleting, setDeleting] = useState(null), [busy, setBusy] = useState(false), [form, setForm] = useState(EMPTY_FORM);
   const [deviceByStation, setDeviceByStation] = useState({}), [devicesLoaded, setDevicesLoaded] = useState(false);
   const [deviceError, setDeviceError] = useState(""), [deviceDialog, setDeviceDialog] = useState(null);
@@ -45,8 +46,24 @@ export default function Stations() {
 
   const validRates = [form.perMinute, form.per30Minutes, form.perHour]
     .every((rate) => rate !== "" && Number.isFinite(Number(rate)) && Number(rate) > 0);
+  const openAddStation = async () => {
+    if (Number.isSafeInteger(db.user.stationLimit) && db.stations.length >= db.user.stationLimit) {
+      for (const entry of offlineQueue.filter((queued) => queued.action === "station.create" && queued.error === STATION_LIMIT_REACHED_MESSAGE)) {
+        await discardOfflineCommand(entry.id);
+      }
+      say(STATION_LIMIT_REACHED_MESSAGE);
+      return;
+    }
+    setForm(EMPTY_FORM);
+    setAdding(true);
+  };
   const saveStation = async () => {
-    if (!await addStation(form.name, form.room, form.model, asRates(form))) {
+    const result = await addStation(form.name, form.room, form.model, asRates(form));
+    if (typeof result === "string") {
+      say(result);
+      return;
+    }
+    if (!result) {
       say("Unable to add station. Check the details and use a unique name.");
       return;
     }
@@ -227,7 +244,7 @@ export default function Stations() {
   return (
     <>
       <PageHead title="Stations & rates" sub="New rates apply to future sessions. Running sessions keep their saved rates.">
-        {admin && <button className="btn primary" onClick={() => { setForm(EMPTY_FORM); setAdding(true); }}>Add station</button>}
+        {admin && <button className="btn primary" onClick={openAddStation}>Add station</button>}
       </PageHead>
       {deviceError && <div className="callout warn" role="alert">{deviceError}</div>}
       <div className="panel stations-panel"><table className="stations-table">

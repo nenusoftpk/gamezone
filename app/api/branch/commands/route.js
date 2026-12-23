@@ -6,6 +6,7 @@ import { cost, customerRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/l
 import { cashCollectionAmount, getUnhandedCashEntries } from "@/lib/cash-handover";
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
+import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
 import BranchData from "@/lib/models/BranchData";
 import Esp32Device from "@/lib/models/Esp32Device";
 
@@ -355,7 +356,7 @@ export async function POST(request) {
           return fail("Could not verify this branch’s station limit. Please contact support.", 503);
         }
         if (data.stations.length >= stationLimit) {
-          return fail("Station limit reached. Contact support to increase your station limit.", 403);
+          return fail(STATION_LIMIT_REACHED_MESSAGE, 403);
         }
         if (!name || !room || !model || [rates.perMinute, rates.per30Minutes, rates.perHour].some((rate) => !Number.isFinite(rate) || rate <= 0)
           || data.stations.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) return fail("Enter valid station details, positive rates, and a unique name.");
