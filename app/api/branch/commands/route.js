@@ -374,7 +374,7 @@ export async function POST(request) {
         if (!admin) return fail("Only a branch admin can control station power.", 403);
         const target = station(payload.stationId);
         if (!target || typeof payload.on !== "boolean") return fail("Choose a valid station power state.");
-        if (!payload.on && target.active) return fail("End the running session before turning this station off.", 409);
+        if (target.active) return fail("Station power follows the active session. Pause or end it to change power.", 409);
         const device = await Esp32Device.findOne({
           tenantId: auth.session.tenantId,
           stationId: String(target.id),
@@ -412,6 +412,7 @@ export async function POST(request) {
           rateUnit: payload.rateUnit, by: actor, rate: rates.perHour, ratePerMinute: rates.perMinute,
           ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour, t0: now, pausedMs: 0, pausedAt: 0,
         };
+        target.powerDesired = true;
         log("Session start", `${target.name} · ${payload.game.trim()} · ${player.name}`);
         break;
       }
@@ -422,9 +423,11 @@ export async function POST(request) {
         if (active.pausedAt) {
           active.pausedMs += now - active.pausedAt;
           active.pausedAt = 0;
+          target.powerDesired = true;
           log("Session resumed", target.name);
         } else {
           active.pausedAt = now;
+          target.powerDesired = false;
           log("Session paused", target.name);
         }
         break;
@@ -434,6 +437,8 @@ export async function POST(request) {
         if (!from?.active || !to || to.active || to.status !== "ok") return fail("The session cannot be moved to that station.");
         to.active = from.active;
         from.active = null;
+        to.powerDesired = !to.active.pausedAt;
+        from.powerDesired = false;
         log("Station switch", `${from.name} → ${to.name}`);
         break;
       }
@@ -464,6 +469,7 @@ export async function POST(request) {
         if (walletPaid > 0) data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -walletPaid, method: target.name, ref: "", by: actor });
         log("Session end", `${target.name} · ${player.name} · Rs ${amount}${due ? ` · Rs ${due} due at checkout` : ""}`);
         target.active = null;
+        target.powerDesired = false;
         result = { amount, walletPaid, due, billId };
         break;
       }

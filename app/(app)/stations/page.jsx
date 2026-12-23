@@ -248,9 +248,9 @@ export default function Stations() {
                   {!devicesLoaded ? "Checking" : deviceByStation[String(station.id)]?.online ? "ESP32 online" : deviceByStation[String(station.id)]?.paired ? "ESP32 offline" : "Not paired"}
                 </span>
                 <button className={"btn sm " + (station.powerDesired ? "danger" : "primary")}
-                  disabled={!admin || !devicesLoaded || !deviceByStation[String(station.id)]?.paired || (!station.powerDesired && !deviceByStation[String(station.id)]?.online) || (station.active && station.powerDesired) || powerBusy === String(station.id)}
+                  disabled={!admin || !devicesLoaded || !deviceByStation[String(station.id)]?.paired || (!station.powerDesired && !deviceByStation[String(station.id)]?.online) || !!station.active || powerBusy === String(station.id)}
                   onClick={() => togglePower(station)}
-                  title={!deviceByStation[String(station.id)]?.paired ? "Pair an ESP32 with this station first" : !station.powerDesired && !deviceByStation[String(station.id)]?.online ? "Connect the ESP32 before turning the station on" : station.active && station.powerDesired ? "End the running session before turning the station off" : ""}
+                  title={!deviceByStation[String(station.id)]?.paired ? "Pair an ESP32 with this station first" : !station.powerDesired && !deviceByStation[String(station.id)]?.online ? "Connect the ESP32 before turning the station on" : station.active ? "Station power follows the active session" : ""}
                   aria-label={`Turn ${station.name} ${station.powerDesired ? "off" : "on"}`}>
                   {powerBusy === String(station.id) ? "Sending…" : station.powerDesired ? "Turn off" : "Turn on"}
                 </button>
