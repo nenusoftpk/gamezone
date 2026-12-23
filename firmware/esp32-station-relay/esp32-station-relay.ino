@@ -14,7 +14,8 @@ const char* DEFAULT_WIFI_PASSWORD = "eeeeeeee";
 
 const char* SETUP_AP_SSID = "GameZone-Setup";
 const char* SETUP_AP_PASSWORD = "gamezone123";
-const uint8_t RELAY_PIN = 23;
+const uint8_t RELAY_PIN_1 = 22;
+const uint8_t RELAY_PIN_2 = 23;
 const bool RELAY_ACTIVE_LOW = true;
 const unsigned long POLL_INTERVAL_MS = 3000;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 15000;
@@ -66,7 +67,9 @@ unsigned long lastWifiAttempt = 0;
 void setRelay(bool on) {
   relayOn = on;
   const uint8_t onLevel = RELAY_ACTIVE_LOW ? LOW : HIGH;
-  digitalWrite(RELAY_PIN, on ? onLevel : (onLevel == LOW ? HIGH : LOW));
+  const uint8_t offLevel = RELAY_ACTIVE_LOW ? HIGH : LOW;
+  digitalWrite(RELAY_PIN_1, on ? onLevel : offLevel);
+  digitalWrite(RELAY_PIN_2, on ? onLevel : offLevel);
   Serial.println(on ? "Station relay ON" : "Station relay OFF");
 }
 
@@ -197,8 +200,10 @@ void pollDesiredState() {
 }
 
 void setup() {
-  digitalWrite(RELAY_PIN, RELAY_ACTIVE_LOW ? HIGH : LOW);
-  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN_1, RELAY_ACTIVE_LOW ? HIGH : LOW);
+  digitalWrite(RELAY_PIN_2, RELAY_ACTIVE_LOW ? HIGH : LOW);
+  pinMode(RELAY_PIN_1, OUTPUT);
+  pinMode(RELAY_PIN_2, OUTPUT);
   setRelay(false);
 
   Serial.begin(115200);

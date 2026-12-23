@@ -5,6 +5,7 @@ import PlatformData from "@/lib/models/PlatformData";
 import { connectToDatabase } from "@/lib/mongodb";
 import { createBranchToken, getBranchAuthSecret, setBranchCookie } from "@/lib/branch-session";
 import { seedDemoTenantForLogin } from "@/lib/demo-tenant-seeder";
+import { getStationLimit } from "@/lib/station-limits";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,14 @@ export async function POST(request) {
         const employee = branch.data.employees?.find((entry) => String(entry.id) === String(account.employeeId) && entry.on);
         if (account.role === "employee" && account.active && employee
           && account.username.toLowerCase() === username && await bcrypt.compare(credentials.password, account.passwordHash)) {
-          matches.push({ id: account.id, role: "employee", name: account.name, tenantId: branch.tenantId, employeeId: account.employeeId });
+          matches.push({
+            id: account.id,
+            role: "employee",
+            name: account.name,
+            tenantId: branch.tenantId,
+            employeeId: account.employeeId,
+            stationLimit: getStationLimit(tenant, platform.data.plans),
+          });
         }
       }
       if (phone) {

@@ -34,6 +34,7 @@ export async function GET(request) {
       role: session.role,
       name: session.name,
       tenantId: session.tenantId,
+      stationLimit: auth.tenant.stationLimit,
       ...(session.role === "employee" ? { employeeId: session.employeeId } : {}),
       ...(session.role === "customer" ? { customerId: session.customerId } : {}),
     };

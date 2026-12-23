@@ -350,6 +350,13 @@ export async function POST(request) {
         const room = typeof payload.room === "string" ? payload.room.trim() : "";
         const model = typeof payload.model === "string" ? payload.model.trim() : "";
         const rates = payload.rates || {};
+        const stationLimit = auth.tenant.stationLimit;
+        if (!Number.isSafeInteger(stationLimit) || stationLimit < 1) {
+          return fail("Could not verify this branch’s station limit. Please contact support.", 503);
+        }
+        if (data.stations.length >= stationLimit) {
+          return fail("Station limit reached. Contact support to increase your station limit.", 403);
+        }
         if (!name || !room || !model || [rates.perMinute, rates.per30Minutes, rates.perHour].some((rate) => !Number.isFinite(rate) || rate <= 0)
           || data.stations.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) return fail("Enter valid station details, positive rates, and a unique name.");
         data.stations.push({ id: payload.offlineIds?.station || newNumericId(), name, room, model, plan: "Standard", status: "ok", powerDesired: false, active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });

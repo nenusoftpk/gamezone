@@ -56,16 +56,18 @@ export async function POST(request) {
       const cleanName = typeof name === "string" ? name.trim() : "";
       const cleanOwner = typeof owner === "string" ? owner.trim() : "";
       const cleanUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
+      const stationLimit = payload.stationLimit === undefined ? 1 : Number(payload.stationLimit);
       if (!cleanName || !cleanOwner || !cleanUsername || cleanUsername.length > 64 || typeof password !== "string" || password.length < 8
-        || !hasPlan(plan) || !Number.isInteger(Number(days)) || Number(days) < 0 || Number(days) > 3650) {
-        return fail("Enter a valid branch name, owner, admin account, plan, and trial length.");
+        || !hasPlan(plan) || !Number.isInteger(Number(days)) || Number(days) < 0 || Number(days) > 3650
+        || !Number.isSafeInteger(stationLimit) || stationLimit < 1) {
+        return fail("Enter a valid branch name, owner, admin account, plan, trial length, and station limit.");
       }
       if (data.tenants.some((tenant) => tenant.name.toLowerCase() === cleanName.toLowerCase())
         || data.branchAdmins.some((account) => account.username === cleanUsername)) {
         return fail("That branch name or admin username is already in use.", 409);
       }
       const id = randomUUID();
-      data.tenants.push({ id, name: cleanName, owner: cleanOwner, plan, status: "Trial", renewsAt: Date.now() + Number(days) * DAY, on: true });
+      data.tenants.push({ id, name: cleanName, owner: cleanOwner, plan, stationLimit, status: "Trial", renewsAt: Date.now() + Number(days) * DAY, on: true });
       data.branchAdmins.push({
         id: randomUUID(), tenantId: id, username: cleanUsername,
         passwordHash: await bcrypt.hash(password, 12), name: cleanOwner, active: true,
@@ -85,6 +87,13 @@ export async function POST(request) {
       tenant.plan = payload.plan;
       action = "Plan changed";
       details = `${tenant.name} → ${payload.plan}`;
+    } else if (body.action === "tenant.stationLimit") {
+      const tenant = data.tenants.find((item) => item.id === String(payload.tenantId));
+      const stationLimit = Number(payload.stationLimit);
+      if (!tenant || !Number.isSafeInteger(stationLimit) || stationLimit < 1) return fail("Choose a valid branch and a station limit of at least one.");
+      tenant.stationLimit = stationLimit;
+      action = "Station limit updated";
+      details = `${tenant.name} · ${stationLimit} station${stationLimit === 1 ? "" : "s"}`;
     } else if (body.action === "tenant.adminPassword") {
       const tenant = data.tenants.find((item) => item.id === String(payload.tenantId));
       const account = data.branchAdmins.find((item) => item.tenantId === String(payload.tenantId));

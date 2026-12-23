@@ -38,11 +38,23 @@ function normalizePlatform(data, accounts) {
   for (const tenant of data.tenants) {
     if (!isRecord(tenant) || !tenant.name?.trim() || !tenant.owner?.trim() || !planNames.includes(tenant.plan)
       || !["Active", "Trial", "Suspended"].includes(tenant.status) || !Number.isFinite(Number(tenant.renewsAt))
-      || typeof tenant.on !== "boolean") return { error: "A branch record contains invalid values." };
+      || typeof tenant.on !== "boolean"
+      || (tenant.stationLimit !== undefined && (!Number.isSafeInteger(tenant.stationLimit) || tenant.stationLimit < 1))) {
+      return { error: "A branch record contains invalid values." };
+    }
     const id = String(tenant.id);
     if (!id || tenantIds.has(id)) return { error: "Branch identifiers must be unique." };
     tenantIds.add(id);
-    tenants.push({ id, name: tenant.name.trim(), owner: tenant.owner.trim(), plan: tenant.plan, status: tenant.status, renewsAt: Number(tenant.renewsAt), on: tenant.on });
+    tenants.push({
+      id,
+      name: tenant.name.trim(),
+      owner: tenant.owner.trim(),
+      plan: tenant.plan,
+      ...(tenant.stationLimit === undefined ? {} : { stationLimit: tenant.stationLimit }),
+      status: tenant.status,
+      renewsAt: Number(tenant.renewsAt),
+      on: tenant.on,
+    });
   }
 
   const payments = [];

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import PlatformData from "@/lib/models/PlatformData";
 import { connectToDatabase } from "@/lib/mongodb";
 import { createBranchToken, getBranchAuthSecret, setBranchCookie } from "@/lib/branch-session";
+import { getStationLimit } from "@/lib/station-limits";
 import { seedDemoTenantForLogin } from "@/lib/demo-tenant-seeder";
 
 export const runtime = "nodejs";
@@ -39,6 +40,7 @@ export async function POST(request) {
         role: "admin",
         name: account.name,
         tenantId: account.tenantId,
+        stationLimit: getStationLimit(tenant, platform.data.plans),
         active: true,
       },
     });

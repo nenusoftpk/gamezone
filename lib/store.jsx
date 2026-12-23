@@ -42,7 +42,7 @@ const initialBranchPayload = (data, account) => {
   for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"]) {
     fresh[key] = [];
   }
-  fresh.stations = fresh.stations.map((station) => ({ ...station, active: null }));
+  fresh.stations = fresh.stations.slice(0, 1).map((station) => ({ ...station, active: null, powerDesired: false }));
   return fresh;
 };
 const parseResponse = async (response, fallback) => {
@@ -63,6 +63,7 @@ const withBranchData = (current, data, account) => ({
     role: account.role,
     name: account.name,
     tenantId: String(account.tenantId),
+    stationLimit: account.stationLimit,
     employeeId: account.employeeId,
     customerId: account.customerId,
   },
@@ -977,6 +978,7 @@ export function StoreProvider({ children }) {
     createTenant: (form) => requestPlatformAction("tenant.create", form),
     toggleTenant: (id) => requestPlatformAction("tenant.toggle", { tenantId: id }),
     setTenantPlan: (id, plan) => requestPlatformAction("tenant.plan", { tenantId: id, plan }),
+    setTenantStationLimit: (id, stationLimit) => requestPlatformAction("tenant.stationLimit", { tenantId: id, stationLimit }),
     setBranchAdminPassword: (tenantId, password) => requestPlatformAction("tenant.adminPassword", { tenantId, password }),
     deleteTenant: (tenantId) => requestPlatformAction("tenant.delete", { tenantId: String(tenantId) }),
     recordPayment: (tenantId, _amount, method, ref) => requestPlatformAction("payment.record", { tenantId, method, ref }),

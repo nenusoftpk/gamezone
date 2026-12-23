@@ -63,6 +63,7 @@ export async function POST(request) {
       name,
       owner,
       plan: trialPlan,
+      stationLimit: 1,
       status: "Trial",
       renewsAt: Date.now() + 14 * DAY,
       on: true,
