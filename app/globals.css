@@ -568,6 +568,87 @@ td {
   border-bottom: 1px solid #eff1f6
 }
 
+.stations-panel {
+  border-color: #e1e5ef;
+  box-shadow: 0 4px 18px rgba(16, 19, 31, .045)
+}
+
+.stations-table {
+  min-width: 1236px;
+  table-layout: fixed
+}
+
+.stations-table th,
+.stations-table td {
+  padding: 15px 12px;
+  vertical-align: middle
+}
+
+.stations-table th {
+  padding-top: 15px;
+  padding-bottom: 15px;
+  background: #f8f9fc;
+  letter-spacing: .01em
+}
+
+.stations-table tbody tr:not(.empty):hover {
+  background: #f7f9fd
+}
+
+.stations-table .station-col {
+  width: 134px
+}
+
+.stations-table .room-col {
+  width: 112px
+}
+
+.stations-table .model-col {
+  width: 110px
+}
+
+.stations-table .rate-col {
+  width: 105px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums
+}
+
+.stations-table .availability-col {
+  width: 120px;
+  text-align: center
+}
+
+.stations-table .power-col {
+  width: 185px
+}
+
+.stations-table .actions-col {
+  width: 260px
+}
+
+.station-power-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap
+}
+
+.station-power-controls .btn {
+  min-width: 82px
+}
+
+.stations-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap
+}
+
+.stations-actions .btn {
+  padding: 6px 8px
+}
+
 tbody tr {
   transition: background .12s ease
 }

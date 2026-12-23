@@ -690,6 +690,10 @@ export function StoreProvider({ children }) {
       setBranchSyncError("Wait for the current branch change to finish.");
       return false;
     }
+    if (action === "station.power" && (!navigator.onLine || offlineMode || !branchReady.current)) {
+      setBranchSyncError("Station power control needs an online connection.");
+      return false;
+    }
     if (!["admin", "employee"].includes(db?.user?.role)) {
       setBranchSyncError("Sign in to a branch account before changing its data.");
       return false;
@@ -726,7 +730,7 @@ export function StoreProvider({ children }) {
           return false;
         }
       }
-      if (action !== "employee.create") {
+      if (action !== "employee.create" && action !== "station.power") {
         queuedEntryId = await queueBranchCommand({
           operationId,
           tenantId: String(db.user.tenantId),
@@ -751,7 +755,7 @@ export function StoreProvider({ children }) {
       syncServerClock(result.serverTime, requestStartedAt);
       branchVersion.current = result.version || branchVersion.current;
       await cacheBranch(result.data, db.user, branchVersion.current);
-      await removeQueuedCommand(queuedEntryId);
+      if (queuedEntryId) await removeQueuedCommand(queuedEntryId);
       await refreshQueue(db.user);
       setBranchSyncError("");
       setDb((current) => current ? withBranchData(current, result.data, current.user) : current);
@@ -966,6 +970,7 @@ export function StoreProvider({ children }) {
     handoverCash: (entryIds) => runBranchCommand("cash.handover", { entryIds }),
     addStation: (name, room, model, rates) => runBranchCommand("station.create", { name, room, model, rates }),
     setStation: (stationId, patch) => runBranchCommand("station.update", { stationId, patch }),
+    setStationPower: (stationId, on) => runBranchCommand("station.power", { stationId, on }),
     deleteStation: (stationId) => runBranchCommand("station.delete", { stationId }),
     createEmployee: (form) => runBranchCommand("employee.create", form),
     toggleEmployee: (employeeId) => runBranchCommand("employee.toggle", { employeeId }),

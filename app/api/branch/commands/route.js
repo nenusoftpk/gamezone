@@ -7,6 +7,7 @@ import { cashCollectionAmount, getUnhandedCashEntries } from "@/lib/cash-handove
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import BranchData from "@/lib/models/BranchData";
+import Esp32Device from "@/lib/models/Esp32Device";
 
 export const runtime = "nodejs";
 
@@ -351,7 +352,7 @@ export async function POST(request) {
         const rates = payload.rates || {};
         if (!name || !room || !model || [rates.perMinute, rates.per30Minutes, rates.perHour].some((rate) => !Number.isFinite(rate) || rate <= 0)
           || data.stations.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) return fail("Enter valid station details, positive rates, and a unique name.");
-        data.stations.push({ id: payload.offlineIds?.station || newNumericId(), name, room, model, plan: "Standard", status: "ok", active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });
+        data.stations.push({ id: payload.offlineIds?.station || newNumericId(), name, room, model, plan: "Standard", status: "ok", powerDesired: false, active: null, ratePerMinute: rates.perMinute, ratePer30Minutes: rates.per30Minutes, ratePerHour: rates.perHour });
         log("Station added", `${name} · ${room}`);
         break;
       }
@@ -369,11 +370,31 @@ export async function POST(request) {
         log("Station updated", `${target.name} · rates or status`);
         break;
       }
+      case "station.power": {
+        if (!admin) return fail("Only a branch admin can control station power.", 403);
+        const target = station(payload.stationId);
+        if (!target || typeof payload.on !== "boolean") return fail("Choose a valid station power state.");
+        if (!payload.on && target.active) return fail("End the running session before turning this station off.", 409);
+        const device = await Esp32Device.findOne({
+          tenantId: auth.session.tenantId,
+          stationId: String(target.id),
+        }).select("lastSeen").lean();
+        if (!device) return fail("Pair an ESP32 with this station first.", 409);
+        if (payload.on && (!device.lastSeen || Date.now() - new Date(device.lastSeen).getTime() > 30000)) {
+          return fail("This station’s ESP32 is offline. Reconnect it before changing power.", 409);
+        }
+        target.powerDesired = payload.on;
+        log(payload.on ? "Station power on" : "Station power off", target.name);
+        break;
+      }
       case "station.delete": {
         if (!admin) return fail("Only a branch admin can delete stations.", 403);
         const target = station(payload.stationId);
         if (!target) return fail("Station could not be found.", 404);
         if (target.active) return fail("End the running session before deleting this station.");
+        if (await Esp32Device.exists({ tenantId: auth.session.tenantId, stationId: String(target.id) })) {
+          return fail("Unpair this station’s ESP32 before deleting the station.", 409);
+        }
         data.stations = data.stations.filter((entry) => !sameId(entry.id, target.id));
         log("Station deleted", `${target.name} · ${target.room} · ${target.model}`);
         break;
