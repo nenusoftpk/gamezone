@@ -1024,7 +1024,7 @@ export function StoreProvider({ children }) {
     move: (fromStationId, toStationId) => runBranchCommand("session.move", { fromStationId, toStationId }),
     editActiveCustomer: (stationId, customerId) => runBranchCommand("session.customer.update", { stationId, customerId }),
     end: (stationId) => runBranchCommand("session.end", { stationId }),
-    checkoutSession: (sessionId, method, ref, deferToCredit = false) => runBranchCommand("session.checkout", { sessionId, method, ref, deferToCredit }),
+    checkoutSession: (sessionId, method, ref, deferToCredit = false, walletAmount, paymentAmount) => runBranchCommand("session.checkout", { sessionId, method, ref, deferToCredit, walletAmount, paymentAmount }),
     requestRefund: (customerId, amount, why) => runBranchCommand("refund.request", { customerId, amount, why }),
     decideRefund: (refundId, status) => runBranchCommand("refund.decide", { refundId, status }),
     closeShift: (openingFloat, counted) => runBranchCommand("shift.close", { openingFloat, counted }),

@@ -486,11 +486,15 @@ export async function POST(request) {
         if (!bill || bill.creditId || bill.due <= 0) return fail("This bill is no longer available for checkout.", 409);
         const player = customer(bill.customerId);
         if (!player) return fail("Customer could not be found.", 404);
-        const wallet = Math.min(player.balance, bill.due);
-        const collected = bill.due - wallet;
+        const maxWallet = Math.min(player.balance, bill.due);
+        const wallet = payload.walletAmount === undefined ? maxWallet : Number(payload.walletAmount);
+        if (!Number.isFinite(wallet) || wallet < 0 || wallet > maxWallet) return fail("Enter a wallet amount within the available balance and bill due.");
+        const balanceAfterWallet = bill.due - wallet;
         const deferred = payload.deferToCredit === true;
+        const collected = deferred ? balanceAfterWallet : payload.paymentAmount === undefined ? balanceAfterWallet : Number(payload.paymentAmount);
         const ref = typeof payload.ref === "string" ? payload.ref.trim() : "";
-        if ((deferred && collected <= 0) || (!deferred && collected > 0 && !validMethod(payload.method, ref))) return fail("Enter valid checkout payment details.");
+        if (!Number.isFinite(collected) || collected < 0 || collected > balanceAfterWallet || wallet + collected <= 0
+          || (deferred && collected <= 0) || (!deferred && collected > 0 && !validMethod(payload.method, ref))) return fail("Enter valid checkout payment details.");
         player.balance -= wallet;
         bill.paid += wallet;
         bill.due -= wallet;
@@ -504,12 +508,12 @@ export async function POST(request) {
           bill.creditId = creditId;
         } else if (collected > 0) {
           bill.paid += collected;
-          bill.due = 0;
+          bill.due -= collected;
           bill.payments.push({ amount: collected, method: payload.method, ref, t: now, by: actor });
           data.ledger.unshift({ id: payload.offlineIds?.paymentLedger || `L${now}-checkout`, no: "", t: now, customerId: player.id, type: "session_payment", amount: collected, method: payload.method, ref, sessionId: bill.id, by: actor });
         }
-        log(deferred ? "Session added to customer credit" : "Session bill paid", `${player.name} · Rs ${wallet} from wallet${collected ? deferred ? ` · Rs ${collected} added to customer credit` : ` and Rs ${collected} (${payload.method})` : ""}`);
-        result = { wallet, collected, deferred };
+        log(deferred ? "Session added to customer credit" : bill.due > 0 ? "Session bill partially paid" : "Session bill paid", `${player.name} · Rs ${wallet} from wallet${collected ? deferred ? ` · Rs ${collected} added to customer credit` : ` and Rs ${collected} (${payload.method})` : ""}`);
+        result = { wallet, collected, deferred, remainingDue: deferred ? 0 : bill.due };
         break;
       }
       case "refund.request": {
