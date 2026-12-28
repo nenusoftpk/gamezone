@@ -7,20 +7,21 @@ import { connectToDatabase } from "@/lib/mongodb";
 
 export const runtime = "nodejs";
 
-const ARRAY_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"];
+const ARRAY_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"];
 const fail = (error, status = 400) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 const digits = (value) => String(value || "").replace(/\D/g, "");
 const publicData = (data) => ({
   ...data,
   packages: Array.isArray(data.packages) ? data.packages : PKG0.map((pack) => ({ ...pack })),
   cashHandovers: Array.isArray(data.cashHandovers) ? data.cashHandovers : [],
+  payroll: Array.isArray(data.payroll) ? data.payroll : [],
   customers: data.customers.map(({ password, passwordHash, ...customer }) => customer),
   accounts: data.accounts.map(({ password, passwordHash, ...account }) => account),
 });
 
 async function normalizeData(input, session) {
   if (!input || typeof input !== "object" || ARRAY_KEYS.some((key) => {
-    if (["packages", "cashHandovers"].includes(key) && input[key] === undefined) return false;
+    if (["packages", "cashHandovers", "payroll"].includes(key) && input[key] === undefined) return false;
     return !Array.isArray(input[key]) || input[key].length > 50000;
   })) {
     return { error: "Branch data is incomplete or too large to initialize." };
@@ -28,7 +29,7 @@ async function normalizeData(input, session) {
   const data = Object.fromEntries(ARRAY_KEYS.map((key) => [
     key,
     key === "packages" && input[key] === undefined ? PKG0.map((pack) => ({ ...pack }))
-      : key === "cashHandovers" && input[key] === undefined ? [] : input[key],
+      : ["cashHandovers", "payroll"].includes(key) && input[key] === undefined ? [] : input[key],
   ]));
   const packageIds = new Set();
   const packageNames = new Set();

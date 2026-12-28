@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, isActiveMember, MEMBER_DISCOUNT } from "@/lib/store";
+import { useStore, useNow, cost, elapsed, clock, money, GAMES, stationRates, customerRates, gameRates, isActiveMember, MEMBER_DISCOUNT } from "@/lib/store";
 import { Icon, Modal, PageHead } from "@/components/ui";
 import TopUp from "@/components/TopUp";
 import { Banner, GameCover, StationImage } from "@/components/Art";
@@ -72,7 +72,9 @@ export default function Board() {
   const live = db.stations.filter((s) => s.active).length, free = db.stations.filter((s) => !s.active && s.status === "ok").length;
   const list = db.stations.filter((s) => f === "all" || (f === "live" ? s.active : !s.active && s.status === "ok"));
   const sc = startFor && db.customers.find((c) => c.id === +form.c);
-  const sessionRates = startFor && customerRates(startFor, sc, now);
+  const baseSessionRates = startFor && stationRates(startFor);
+  const normalSessionRates = startFor && customerRates(startFor, sc, now);
+  const sessionRates = startFor && gameRates(startFor, selectedGame, sc, now);
   const canStart = !!sc;
   const freeSt = db.stations.filter((s) => !s.active && s.status === "ok");
   const openCustomerEdit = (station) => {
@@ -94,6 +96,9 @@ export default function Board() {
     .reduce((sum, station) => sum + Math.round(cost(station.active, now)), 0);
   const pendingBills = db.sessions.filter((session) => session.due > 0 && !session.creditId);
   const pendingTotal = pendingBills.reduce((sum, session) => sum + session.due, 0);
+  const offerUnits = { perMinute: "per minute", per30Minutes: "per 30 minutes", perHour: "per hour" };
+  const availableOffers = selectedGame ? Object.entries(selectedGame.offerRates || {})
+    .filter(([unit, rate]) => Number.isFinite(rate) && rate > 0 && sessionRates?.[unit] < normalSessionRates?.[unit]) : [];
   return (
     <>
       <Banner title={`Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, ${db.user.name.split(" ")[0]}`} sub="Here is how the floor looks right now." stats={[["Playing", live], ["Available", free], ["Wallet balances held", money(db.customers.reduce((a, c) => a + c.balance, 0))]]} />
@@ -122,10 +127,15 @@ export default function Board() {
         }}>{games.map((g) => <option key={g}>{g}</option>)}</select></label>
         <label>Players<select value={form.p} onChange={(e) => setForm({ ...form, p: e.target.value })}>{availablePlayers.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         <label>Rate mode<select value={form.rateUnit} onChange={(e) => setForm({ ...form, rateUnit: e.target.value })}>
-          <option value="minute">Per minute · {money(sessionRates.perMinute)}/min</option>
-          <option value="half_hour">30 minutes · {money(sessionRates.per30Minutes)}</option>
-          <option value="hour">1 hour · {money(sessionRates.perHour)}</option>
+          <option value="minute">Per minute · {money(sessionRates.perMinute)}/min{availableOffers.some(([unit]) => unit === "perMinute") ? " · offer" : ""}</option>
+          <option value="half_hour">30 minutes · {money(sessionRates.per30Minutes)}{availableOffers.some(([unit]) => unit === "per30Minutes") ? " · offer" : ""}</option>
+          <option value="hour">1 hour · {money(sessionRates.perHour)}{availableOffers.some(([unit]) => unit === "perHour") ? " · offer" : ""}</option>
         </select></label>
+        {!!availableOffers.length && <div className="callout">
+          Available {selectedGame.t} offer{availableOffers.length > 1 ? "s" : ""}: {availableOffers.map(([unit, rate]) =>
+            `${money(Math.min(rate, baseSessionRates[unit]))} ${offerUnits[unit]} (normally ${money(baseSessionRates[unit])})`).join(" · ")}.
+          {isActiveMember(sc, now) && " Member discount applies to the offer rate too."}
+        </div>}
         {isActiveMember(sc, now) && <div className="callout">Active member discount: {MEMBER_DISCOUNT * 100}% off all station rates.</div>}
         <div className="callout">Available wallet funds are deducted when the session ends. Any remaining bill can be paid at checkout.</div>
       </Modal>}

@@ -2,8 +2,9 @@ import bcrypt from "bcryptjs";
 import { randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { PKG0 } from "@/lib/data";
-import { cost, customerRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/lib/billing";
+import { cost, gameRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/lib/billing";
 import { cashCollectionAmount, getUnhandedCashEntries } from "@/lib/cash-handover";
+import { payrollSummary, validPayrollMonth } from "@/lib/payroll";
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
@@ -36,7 +37,7 @@ const defaultPackages = () => PKG0.map((pack) => ({ ...pack }));
 const OFFLINE_ID_TYPES = {
   customer: "number", expense: "number", station: "number", refund: "number", shift: "number", handover: "number",
   ledger: "string", package: "string", order: "string", session: "string", credit: "string",
-  walletLedger: "string", paymentLedger: "string",
+  walletLedger: "string", paymentLedger: "string", payroll: "string",
 };
 const validOfflineIds = (ids) => {
   if (ids === undefined) return true;
@@ -97,6 +98,7 @@ export async function POST(request) {
 
     const data = branch.data;
     if (!Array.isArray(data.packages)) data.packages = defaultPackages();
+    if (!Array.isArray(data.payroll)) data.payroll = [];
     const payload = body.payload;
     const role = auth.session.role;
     const admin = role === "admin";
@@ -305,6 +307,25 @@ export async function POST(request) {
         log("Game added to library", `${title} · ${consoles} consoles`);
         break;
       }
+      case "inventory.game.offer.update": {
+        if (!admin) return fail("Only a branch admin can manage game offers.", 403);
+        const title = typeof payload.title === "string" ? payload.title.trim() : "";
+        const offerRates = payload.offerRates;
+        const allowed = ["perMinute", "per30Minutes", "perHour"];
+        const game = data.gamesLibrary.find((entry) => entry.t.toLowerCase() === title.toLowerCase());
+        if (!game || !offerRates || typeof offerRates !== "object" || Array.isArray(offerRates)
+          || Object.keys(offerRates).some((unit) => !allowed.includes(unit))
+          || Object.values(offerRates).some((rate) => rate !== null && (!Number.isFinite(rate) || rate <= 0))) {
+          return fail("Enter valid offer rates for a game in the library.");
+        }
+        game.offerRates = Object.fromEntries(allowed
+          .filter((unit) => Number.isFinite(offerRates[unit]) && offerRates[unit] > 0)
+          .map((unit) => [unit, offerRates[unit]]));
+        if (!Object.keys(game.offerRates).length) delete game.offerRates;
+        const summary = Object.entries(game.offerRates || {}).map(([unit, rate]) => `${rate} ${unit}`).join(", ") || "offers removed";
+        log("Game offer updated", `${game.t} · ${summary}`);
+        break;
+      }
       case "cafe.stock.create": {
         if (!admin) return fail("Only a branch admin can manage cafe stock.", 403);
         const name = typeof payload.name === "string" ? payload.name.trim() : "";
@@ -414,7 +435,8 @@ export async function POST(request) {
           || typeof payload.game !== "string" || !payload.game.trim() || payload.game.length > 120
           || !Number.isInteger(Number(payload.players)) || Number(payload.players) < 1 || Number(payload.players) > 4
           || !["wallet", "checkout"].includes(payload.billingMode) || !["minute", "half_hour", "hour"].includes(payload.rateUnit)) return fail("This session cannot be started with the selected details.");
-        const rates = customerRates(target, player, now);
+        const game = data.gamesLibrary.find((entry) => entry.t === payload.game.trim());
+        const rates = gameRates(target, game, player, now);
         target.active = {
           customerId: player.id, game: payload.game.trim(), players: Number(payload.players), billingMode: payload.billingMode,
           rateUnit: payload.rateUnit, by: actor, rate: rates.perHour, ratePerMinute: rates.perMinute,
@@ -595,6 +617,50 @@ export async function POST(request) {
         data.employees.push({ id: employeeId, name, role: "Cashier", shift: "Unassigned", limit: 300, on: true, tenantId: auth.session.tenantId });
         data.accounts.push({ id: accountId, username, passwordHash: await bcrypt.hash(payload.password, 12), role: "employee", name, tenantId: auth.session.tenantId, employeeId, active: true });
         log("Employee added", name);
+        break;
+      }
+      case "employee.salary.set": {
+        if (!admin) return fail("Only a branch admin can manage employee salaries.", 403);
+        const employee = data.employees.find((entry) => sameId(entry.id, payload.employeeId)
+          && String(entry.tenantId) === String(auth.session.tenantId));
+        const amount = Number(payload.amount);
+        const effectiveMonth = payload.effectiveMonth;
+        if (!employee || !validAmount(amount) || !validPayrollMonth(effectiveMonth)) return fail("Enter a valid employee, monthly salary, and effective month.");
+        if (!Array.isArray(employee.salaryHistory)) employee.salaryHistory = [];
+        const existing = employee.salaryHistory.find((entry) => entry.effectiveMonth === effectiveMonth);
+        if (existing) {
+          existing.amount = amount;
+          existing.t = now;
+          existing.by = actor;
+        } else {
+          employee.salaryHistory.push({ amount, effectiveMonth, t: now, by: actor });
+        }
+        employee.monthlySalary = amount;
+        log("Employee salary updated", `${employee.name} · Rs ${amount} per month from ${effectiveMonth}`);
+        break;
+      }
+      case "payroll.advance.create":
+      case "payroll.salary.pay": {
+        if (!admin) return fail("Only a branch admin can record salary payments.", 403);
+        const employee = data.employees.find((entry) => sameId(entry.id, payload.employeeId)
+          && String(entry.tenantId) === String(auth.session.tenantId));
+        const amount = Number(payload.amount);
+        const month = payload.month;
+        const method = payload.method;
+        const ref = typeof payload.ref === "string" ? payload.ref.trim() : "";
+        const note = typeof payload.note === "string" ? payload.note.trim() : "";
+        const type = body.action === "payroll.advance.create" ? "advance" : "salary";
+        const summary = employee && validPayrollMonth(month) ? payrollSummary(employee, month, data.payroll) : null;
+        if (!employee || !summary) return fail("Employee or payroll period could not be found.");
+        if (!validAmount(amount) || amount > summary.remaining) return fail("Amount must be within the employee's remaining salary for this month.");
+        if (!validMethod(method, ref) || note.length > 300) return fail("Check the payment method, reference, and note.");
+        const payment = {
+          id: payload.offlineIds?.payroll || newNumericId(), employeeId: employee.id, month, type,
+          amount, method, ref, note, t: now, by: actor,
+        };
+        data.payroll.unshift(payment);
+        log(type === "advance" ? "Salary advance recorded" : "Salary paid", `${employee.name} · Rs ${amount} · ${month}`);
+        result = { paymentId: payment.id, remaining: summary.remaining - amount };
         break;
       }
       case "employee.toggle": {

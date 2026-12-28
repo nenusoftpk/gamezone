@@ -7,7 +7,7 @@ import { acknowledgeBranchCommand, cacheActiveBranch, cacheBranch, clearCachedBr
 import { applyOfflineCommand, prepareOfflinePayload } from "@/lib/offline-commands";
 import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
 
-export { DAY, MEMBERSHIP_DAYS, MEMBER_DISCOUNT, MIN, RATES, cost, customerRates, elapsed, isActiveMember, stationRates } from "@/lib/billing";
+export { DAY, MEMBERSHIP_DAYS, MEMBER_DISCOUNT, MIN, RATES, cost, customerRates, elapsed, gameRates, isActiveMember, stationRates } from "@/lib/billing";
 export const GAMES = ["EA FC 26", "Tekken 8", "Spider-Man 2", "God of War Ragnarök", "UFC 5", "Gran Turismo 7", "It Takes Two", "Call of Duty"];
 export const money = (n) => "Rs " + Math.round(n).toLocaleString("en-PK");
 export const clock = (ms) => {
@@ -24,7 +24,7 @@ export const customerCredentials = (phone) => {
   return { username: digits, password: digits.slice(-4) };
 };
 
-const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"];
+const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"];
 const branchPayload = (data) => Object.fromEntries(BRANCH_DATA_KEYS.map((key) => [
   key,
   key === "accounts"
@@ -40,7 +40,7 @@ const initialBranchPayload = (data, account) => {
     && String(entry.tenantId) === String(account.tenantId));
   if (isLegacyBranch) return branchPayload(data);
   const fresh = branchPayload(seed());
-  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits"]) {
+  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"]) {
     fresh[key] = [];
   }
   fresh.stations = fresh.stations.slice(0, 1).map((station) => ({ ...station, active: null, powerDesired: false }));
@@ -128,6 +128,7 @@ const seed = () => {
     refunds: REF0.map((r) => ({ id: r.id, customerId: ids[r.who] ?? null, amt: r.amt, why: r.why, by: r.by, st: r.st, t: r.t })),
     shifts: [{ id: 1, by: "Zain Abbas", t: t - 14 * 3600000, expected: 5400, counted: 5400 }, { id: 2, by: "Hina Qureshi", t: t - 26 * 3600000, expected: 4200, counted: 4150 }],
     audit: AUDIT.map(([a, u, d, at]) => [a, u, d, at]),
+    payroll: [],
     plans: { Basic: { price: 8000, stations: 8, employees: 5 }, Pro: { price: 15000, stations: 30, employees: 20 } },
     tenants: [
       { id: 1, name: "Gaming Zone Lahore", owner: "Ahmed Sheikh", plan: "Pro", status: "Active", renewsAt: t + 60 * DAY, on: true },
@@ -174,6 +175,7 @@ const hydrate = (stored) => {
   if (typeof d.resources.desktopUrl !== "string") d.resources.desktopUrl = "";
   if (!d.expenses) d.expenses = [];
   if (!d.customerCredits) d.customerCredits = [];
+  if (!Array.isArray(d.payroll)) d.payroll = [];
   if (!Array.isArray(d.cashHandovers)) d.cashHandovers = [];
   if (!d.equipment) d.equipment = EQUIP0.map((item) => ({ ...item }));
   if (!d.gamesLibrary) d.gamesLibrary = GAMES_LIB.map((game) => ({ ...game }));
@@ -1016,6 +1018,7 @@ export function StoreProvider({ children }) {
     addEquipment: (name, category, total) => runBranchCommand("inventory.equipment.create", { name, category, total }),
     adjustEquipmentRepair: (name, delta) => runBranchCommand("inventory.equipment.repair", { name, delta }),
     addGame: (title, genre, rating, players, consoles) => runBranchCommand("inventory.game.create", { title, genre, rating, players, consoles }),
+    updateGameOffer: (title, offerRates) => runBranchCommand("inventory.game.offer.update", { title, offerRates }),
     addCafeStock: (name, quantity, min, price) => runBranchCommand("cafe.stock.create", { name, quantity, min, price }),
     adjustCafeStock: (name, delta) => runBranchCommand("cafe.stock.adjust", { name, delta }),
     placeCafeOrder: (items, customerId, method, ref) => runBranchCommand("cafe.order.create", { items, customerId, method, ref }),
@@ -1034,6 +1037,9 @@ export function StoreProvider({ children }) {
     setStationPower: (stationId, on) => runBranchCommand("station.power", { stationId, on }),
     deleteStation: (stationId) => runBranchCommand("station.delete", { stationId }),
     createEmployee: (form) => runBranchCommand("employee.create", form),
+    setEmployeeSalary: (employeeId, amount, effectiveMonth) => runBranchCommand("employee.salary.set", { employeeId, amount, effectiveMonth }),
+    recordSalaryAdvance: (employeeId, amount, month, method, ref, note) => runBranchCommand("payroll.advance.create", { employeeId, amount, month, method, ref, note }),
+    payEmployeeSalary: (employeeId, amount, month, method, ref, note) => runBranchCommand("payroll.salary.pay", { employeeId, amount, month, method, ref, note }),
     toggleEmployee: (employeeId) => runBranchCommand("employee.toggle", { employeeId }),
     createTenant: (form) => requestPlatformAction("tenant.create", form),
     toggleTenant: (id) => requestPlatformAction("tenant.toggle", { tenantId: id }),
