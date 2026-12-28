@@ -5,6 +5,7 @@ import { PKG0 } from "@/lib/data";
 import { cost, gameRates, isActiveMember, MEMBERSHIP_DAYS, RATES } from "@/lib/billing";
 import { cashCollectionAmount, getUnhandedCashEntries } from "@/lib/cash-handover";
 import { payrollSummary, validPayrollMonth } from "@/lib/payroll";
+import { applyPlanBalance, planBalance } from "@/lib/membership-plans";
 import { getBranchSession } from "@/lib/branch-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { STATION_LIMIT_REACHED_MESSAGE } from "@/lib/station-limits";
@@ -13,7 +14,7 @@ import Esp32Device from "@/lib/models/Esp32Device";
 
 export const runtime = "nodejs";
 
-const METHODS = ["Cash", "Easypaisa", "JazzCash", "Bank transfer"];
+const METHODS = ["Cash", "Easypaisa", "JazzCash", "Bank transfer", "Online payment gateway"];
 const fail = (error, status = 400) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 const sameId = (left, right) => String(left) === String(right);
 const digits = (value) => String(value || "").replace(/\D/g, "");
@@ -37,7 +38,7 @@ const defaultPackages = () => PKG0.map((pack) => ({ ...pack }));
 const OFFLINE_ID_TYPES = {
   customer: "number", expense: "number", station: "number", refund: "number", shift: "number", handover: "number",
   ledger: "string", package: "string", order: "string", session: "string", credit: "string",
-  walletLedger: "string", paymentLedger: "string", payroll: "string",
+  walletLedger: "string", paymentLedger: "string", planLedger: "string", payroll: "string", shiftProfile: "string",
 };
 const validOfflineIds = (ids) => {
   if (ids === undefined) return true;
@@ -99,6 +100,7 @@ export async function POST(request) {
     const data = branch.data;
     if (!Array.isArray(data.packages)) data.packages = defaultPackages();
     if (!Array.isArray(data.payroll)) data.payroll = [];
+    if (!Array.isArray(data.shiftProfiles)) data.shiftProfiles = [];
     const payload = body.payload;
     const role = auth.session.role;
     const admin = role === "admin";
@@ -130,10 +132,22 @@ export async function POST(request) {
         const pack = data.packages.find((entry) => entry.id === payload.packageId && entry.on)
           || (!payload.packageId && data.packages.find((entry) => entry.n === payload.packageName && entry.on));
         if (!target || !pack || !METHODS.includes(payload.method)) return fail("Choose a valid customer, active package, and payment method.");
+        const ref = typeof payload.ref === "string" ? payload.ref.trim() : "";
+        if (payload.method !== "Cash" && !ref) return fail("Enter a transaction reference for the payment.");
         const amount = Math.round((pack.min / 60) * RATES.Standard);
         const no = nextReceiptNo(data);
         target.balance += amount;
-        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no, t: now, customerId: target.id, type: "package", amount, paid: pack.price, method: payload.method, ref: pack.n, by: actor });
+        if (!Array.isArray(target.membershipPlans)) target.membershipPlans = [];
+        target.membershipPlans.push({
+          id: payload.offlineIds?.membershipPlan || `plan-${now}-${randomInt(1000)}`,
+          packageId: pack.id,
+          name: pack.n,
+          remainingMinutes: pack.min,
+          remainingValue: amount,
+          purchasedAt: now,
+          expiresAt: now + pack.days * 86400000,
+        });
+        data.ledger.unshift({ id: payload.offlineIds?.ledger || `L${now}`, no, t: now, customerId: target.id, type: "package", amount, paid: pack.price, method: payload.method, ref: ref || pack.n, by: actor });
         log("Package sale", `${pack.n} sold to ${target.name} for Rs ${pack.price}`);
         result = { no, credit: amount, package: pack };
         break;
@@ -512,17 +526,33 @@ export async function POST(request) {
         const wallet = payload.walletAmount === undefined ? maxWallet : Number(payload.walletAmount);
         if (!Number.isFinite(wallet) || wallet < 0 || wallet > maxWallet) return fail("Enter a wallet amount within the available balance and bill due.");
         const balanceAfterWallet = bill.due - wallet;
+        const maxPlan = planBalance(player, now);
+        const plan = payload.planAmount === undefined
+          ? (payload.method === "Membership plan" ? Math.min(maxPlan, balanceAfterWallet) : 0)
+          : Number(payload.planAmount);
+        if (!Number.isFinite(plan) || plan < 0 || plan > maxPlan || plan > balanceAfterWallet) return fail("Enter a membership plan amount within the available plan balance and bill due.");
+        const balanceAfterPlan = balanceAfterWallet - plan;
         const deferred = payload.deferToCredit === true;
-        const collected = deferred ? balanceAfterWallet : payload.paymentAmount === undefined ? balanceAfterWallet : Number(payload.paymentAmount);
+        const collected = deferred ? balanceAfterPlan : payload.paymentAmount === undefined ? balanceAfterPlan : Number(payload.paymentAmount);
         const ref = typeof payload.ref === "string" ? payload.ref.trim() : "";
-        if (!Number.isFinite(collected) || collected < 0 || collected > balanceAfterWallet || wallet + collected <= 0
-          || (deferred && collected <= 0) || (!deferred && collected > 0 && !validMethod(payload.method, ref))) return fail("Enter valid checkout payment details.");
+        if (!Number.isFinite(collected) || collected < 0 || collected > balanceAfterPlan || wallet + plan + collected <= 0
+          || (deferred && collected <= 0) || (!deferred && collected > 0 && !validMethod(payload.method, ref) && payload.method !== "Membership plan")) return fail("Enter valid checkout payment details.");
         player.balance -= wallet;
         bill.paid += wallet;
         bill.due -= wallet;
         if (wallet > 0) {
           bill.payments.push({ amount: wallet, method: "Wallet", ref: "", t: now, by: actor });
           data.ledger.unshift({ id: payload.offlineIds?.walletLedger || `L${now}`, no: "", t: now, customerId: player.id, type: "debit", amount: -wallet, method: "Session checkout", ref: bill.id, by: actor });
+        }
+        let planPayments = [];
+        if (plan > 0) {
+          const planResult = applyPlanBalance(player, plan, now);
+          if (!planResult.applied || planResult.remaining > 0) return fail("The membership plan balance changed before checkout. Refresh and try again.");
+          planPayments = planResult.payments;
+          bill.paid += plan;
+          bill.due -= plan;
+          bill.payments.push({ amount: plan, method: "Membership plan", ref: planPayments.map((entry) => entry.name).join(", "), t: now, by: actor });
+          data.ledger.unshift({ id: payload.offlineIds?.planLedger || `L${now}-plan`, no: "", t: now, customerId: player.id, type: "debit", amount: -plan, method: "Membership plan", ref: bill.id, by: actor });
         }
         if (collected > 0 && deferred) {
           const creditId = payload.offlineIds?.credit || `loan-${bill.id}`;
@@ -535,7 +565,7 @@ export async function POST(request) {
           data.ledger.unshift({ id: payload.offlineIds?.paymentLedger || `L${now}-checkout`, no: "", t: now, customerId: player.id, type: "session_payment", amount: collected, method: payload.method, ref, sessionId: bill.id, by: actor });
         }
         log(deferred ? "Session added to customer credit" : bill.due > 0 ? "Session bill partially paid" : "Session bill paid", `${player.name} · Rs ${wallet} from wallet${collected ? deferred ? ` · Rs ${collected} added to customer credit` : ` and Rs ${collected} (${payload.method})` : ""}`);
-        result = { wallet, collected, deferred, remainingDue: deferred ? 0 : bill.due };
+        result = { wallet, plan, collected, deferred, remainingDue: deferred ? 0 : bill.due };
         break;
       }
       case "refund.request": {
@@ -566,12 +596,18 @@ export async function POST(request) {
       case "shift.close": {
         const openingFloat = Number(payload.openingFloat), counted = Number(payload.counted);
         if (![openingFloat, counted].every((value) => Number.isFinite(value) && value >= 0)) return fail("Enter valid opening float and counted cash totals.");
+        const closingEmployee = auth.session.employeeId
+          ? data.employees.find((entry) => sameId(entry.id, auth.session.employeeId))
+          : null;
+        const shiftName = typeof payload.shiftName === "string" && payload.shiftName.trim()
+          ? payload.shiftName.trim()
+          : closingEmployee?.shiftName || closingEmployee?.shift || "Unassigned";
         const collections = data.ledger.filter((entry) => ["topup", "package", "session_payment", "credit_payment", "cafe_order"].includes(entry.type)
           && entry.method === "Cash" && (admin || entry.by === actor));
         const cashReceived = collections.reduce((sum, entry) => sum + (entry.type === "package" ? entry.paid : entry.amount), 0);
         const expected = openingFloat + cashReceived;
-        data.shifts.unshift({ id: payload.offlineIds?.shift || newNumericId(), by: actor, t: now, expected, counted });
-        log("Shift closed", `Expected Rs ${expected}, counted Rs ${counted}`);
+        data.shifts.unshift({ id: payload.offlineIds?.shift || newNumericId(), by: actor, shiftName, t: now, expected, counted });
+        log("Shift closed", `${shiftName} · Expected Rs ${expected}, counted Rs ${counted}`);
         result = { expected, counted, difference: counted - expected };
         break;
       }
@@ -637,6 +673,35 @@ export async function POST(request) {
         }
         employee.monthlySalary = amount;
         log("Employee salary updated", `${employee.name} · Rs ${amount} per month from ${effectiveMonth}`);
+        break;
+      }
+      case "shift.profile.create": {
+        if (!admin) return fail("Only a branch admin can create shifts.", 403);
+        const name = typeof payload.name === "string" ? payload.name.trim() : "";
+        const username = typeof payload.username === "string" ? payload.username.trim().toLowerCase() : "";
+        if (!name || name.length > 80 || (username && (username.length > 64 || !/^[a-z0-9._-]+$/.test(username))))
+          return fail("Enter a valid shift name and username.");
+        if (data.shiftProfiles.some((entry) => entry.name.toLowerCase() === name.toLowerCase()
+          || (username && entry.username && entry.username.toLowerCase() === username)))
+          return fail("That shift name or username is already in use.", 409);
+        const profile = { id: payload.offlineIds?.shiftProfile || `shift-${newNumericId()}`, name, username, on: true };
+        data.shiftProfiles.push(profile);
+        log("Shift created", `${name}${username ? ` · ${username}` : ""}`);
+        result = profile;
+        break;
+      }
+      case "employee.shift.assign": {
+        if (!admin) return fail("Only a branch admin can assign shifts.", 403);
+        const employee = data.employees.find((entry) => sameId(entry.id, payload.employeeId)
+          && String(entry.tenantId) === String(auth.session.tenantId));
+        const profile = payload.shiftId
+          ? data.shiftProfiles.find((entry) => sameId(entry.id, payload.shiftId) && entry.on)
+          : null;
+        if (!employee || (payload.shiftId && !profile)) return fail("Choose a valid employee and shift.");
+        employee.shiftId = profile?.id || null;
+        employee.shiftName = profile?.name || "Unassigned";
+        employee.shift = employee.shiftName;
+        log("Employee shift assigned", `${employee.name} · ${employee.shiftName}`);
         break;
       }
       case "payroll.advance.create":

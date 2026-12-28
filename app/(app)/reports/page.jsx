@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useStore, money, dateStr, timeStr } from "@/lib/store";
 import { Avatar, Icon, PageHead } from "@/components/ui";
+import { shiftMetrics } from "@/lib/shift-performance";
 
 const now = new Date();
 const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -43,6 +44,7 @@ export default function Reports() {
   const ledger = db.ledger.filter(inPeriod);
   const cafeOrders = db.cafeOrders.filter(inPeriod);
   const expenses = db.expenses.filter(inPeriod);
+  const closedShifts = (db.shifts || []).filter(inPeriod);
   const employees = db.employees.filter((employee) => String(employee.tenantId) === String(db.user.tenantId));
   const availableYears = Array.from(new Set([
     ...db.sessions, ...db.ledger, ...db.cafeOrders, ...db.expenses,
@@ -104,6 +106,14 @@ export default function Reports() {
       .forEach((key) => { totals[key] += row[key]; });
     return totals;
   }, { sessions: 0, sessionRevenue: 0, topups: 0, topupAmount: 0, checkouts: 0, checkoutAmount: 0, cafeOrders: 0, cafeAmount: 0, expenses: 0, expenseAmount: 0 });
+  const shiftReport = shiftMetrics({
+    employees,
+    sessions,
+    ledger,
+    cafeOrders,
+    expenses,
+    shifts: closedShifts,
+  });
 
   const selectedEmployee = employeeId === "all" ? null : staffMetrics.find((employee) => String(employee.id) === employeeId || employee.name === employeeId);
   const selectedName = selectedEmployee?.name;
@@ -166,6 +176,9 @@ export default function Reports() {
     if (tab === "employees") {
       headings = ["Employee", "Sessions", "Session revenue", "Top-ups", "Top-up amount", "Checkouts", "Checkout amount", "Cafe orders", "Cafe sales", "Expenses", "Expense amount"];
       values = staffMetrics.map((row) => [row.name, row.sessions, row.sessionRevenue, row.topups, row.topupAmount, row.checkouts, row.checkoutAmount, row.cafeOrders, row.cafeAmount, row.expenses, row.expenseAmount]);
+    } else if (tab === "shifts") {
+      headings = ["Shift", "Assigned employees", "Sessions", "Game revenue", "Collections", "Collection amount", "Cafe orders", "Cafe sales", "Expense entries", "Expense amount", "Shifts closed", "Expected cash", "Counted cash"];
+      values = shiftReport.map((row) => [row.name, row.employees.join("; "), row.sessions, row.sessionRevenue, row.collections, row.collectionAmount, row.cafeOrders, row.cafeSales, row.expenses, row.expenseAmount, row.shiftsClosed, row.expectedCash, row.countedCash]);
     } else if (tab === "breakdown") {
       headings = [breakdown === "station" ? "Station" : breakdown === "game" ? "Game" : "Payment method", "Transactions", "Amount"];
       values = breakdownRows.map((row) => [row.label, row.count, row.amount]);
@@ -186,7 +199,7 @@ export default function Reports() {
     say("Report exported");
   };
 
-  const tabs = [["overview", "Overview", "chart"], ["employees", "Employee report", "users"], ["breakdown", "Revenue breakdown", "grid"], ["cafe", "Cafe stock", "box"]];
+  const tabs = [["overview", "Overview", "chart"], ["employees", "Employee report", "users"], ["shifts", "Shift report", "clock"], ["breakdown", "Revenue breakdown", "grid"], ["cafe", "Cafe stock", "box"]];
   const tableTitle = breakdown === "station" ? "Revenue by station" : breakdown === "game" ? "Revenue by game" : "Collections by payment method";
   return (
     <>
@@ -260,6 +273,22 @@ export default function Reports() {
           </table>
         </section>
       </>}
+
+      {tab === "shifts" && <section className="panel report-breakdown">
+        <div className="report-section-heading"><div><h2>Shift-wise performance</h2><p>Separate progress for Morning, Evening, Night or admin-created shifts in {rangeLabel}</p></div></div>
+        <table>
+          <thead><tr><th>Shift</th><th>Assigned employees</th><th className="r">Sessions</th><th className="r">Game revenue</th><th className="r">Collections</th><th className="r">Collection amount</th><th className="r">Cafe sales</th><th className="r">Expenses</th><th className="r">Shifts closed</th><th className="r">Cash difference</th></tr></thead>
+          <tbody>{shiftReport.map((row) => <tr key={row.name}>
+            <td><b>{row.name}</b></td>
+            <td>{row.employees.join(", ") || "—"}</td>
+            <td className="r">{row.sessions}</td><td className="r">{money(row.sessionRevenue)}</td>
+            <td className="r">{row.collections}</td><td className="r">{money(row.collectionAmount)}</td>
+            <td className="r">{money(row.cafeSales)}</td><td className="r">{money(row.expenseAmount)}</td>
+            <td className="r">{row.shiftsClosed}</td><td className="r"><b>{money(row.countedCash - row.expectedCash)}</b></td>
+          </tr>)}
+            {!shiftReport.length && <tr><td colSpan="10" className="empty">No shift activity has been recorded for this period.</td></tr>}</tbody>
+        </table>
+      </section>}
 
       {tab === "breakdown" && <section className="panel report-breakdown">
         <div className="report-section-heading"><div><h2>{tableTitle}</h2><p>Filtered to {rangeLabel}</p></div>

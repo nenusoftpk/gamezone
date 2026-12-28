@@ -7,7 +7,7 @@ import { Avatar, Icon, Modal, PageHead } from "@/components/ui";
 const EMPTY_EMPLOYEE = { name: "", username: "", password: "" };
 
 export default function Employees() {
-  const { db, say, createEmployee, toggleEmployee, setAccountPassword, setEmployeeSalary, recordSalaryAdvance, payEmployeeSalary } = useStore();
+  const { db, say, createEmployee, toggleEmployee, setAccountPassword, setEmployeeSalary, recordSalaryAdvance, payEmployeeSalary, createShift, assignEmployeeShift } = useStore();
   const [add, setAdd] = useState(false), [form, setForm] = useState(EMPTY_EMPLOYEE);
   const [resetting, setResetting] = useState(null), [password, setPassword] = useState(""), [confirm, setConfirm] = useState(""), [error, setError] = useState("");
   const [month, setMonth] = useState(() => payrollMonth()), [salaryEditor, setSalaryEditor] = useState(null);
@@ -15,6 +15,8 @@ export default function Employees() {
   const [payrollAction, setPayrollAction] = useState(null), [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Cash"), [paymentReference, setPaymentReference] = useState("");
   const [paymentNote, setPaymentNote] = useState(""), [payrollError, setPayrollError] = useState("");
+  const [shiftManager, setShiftManager] = useState(false), [shiftName, setShiftName] = useState("");
+  const [shiftUsername, setShiftUsername] = useState("");
   if (!db) return null;
 
   const employees = db.employees.filter((employee) => employee.tenantId === db.user.tenantId);
@@ -27,6 +29,7 @@ export default function Employees() {
   const employeeIds = new Set(employees.map((employee) => String(employee.id)));
   const transactions = (db.payroll || []).filter((entry) => entry.month === month && employeeIds.has(String(entry.employeeId)))
     .sort((left, right) => right.t - left.t);
+  const shiftProfiles = (db.shiftProfiles || []).filter((profile) => profile.on !== false);
   const create = async () => {
     if (db.accounts.some((account) => account.username.toLowerCase() === form.username.trim().toLowerCase())) return setError("That username is already in use.");
     if (form.password.length < 8) return setError("Password must be at least 8 characters.");
@@ -81,11 +84,22 @@ export default function Employees() {
     setPayrollAction(null);
     say(type === "advance" ? "Salary advance recorded and deducted from this month's salary" : "Salary payment recorded");
   };
+  const saveShift = async () => {
+    if (!shiftName.trim()) return;
+    if (!await createShift(shiftName.trim(), shiftUsername.trim())) {
+      setPayrollError("Unable to create shift. The name or username may already be used.");
+      return;
+    }
+    setShiftName("");
+    setShiftUsername("");
+    say("Shift created");
+  };
 
   return (
     <>
       <PageHead title="Employees" sub="Manage employee accounts, monthly salaries and salary payments">
         <label>Payroll month<input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label>
+        <button className="btn" onClick={() => { setPayrollError(""); setShiftManager(true); }}>Manage shifts</button>
         <button className="btn primary" onClick={() => { setError(""); setAdd(true); }}><Icon n="plus" size={16} />Add employee</button>
       </PageHead>
       <div className="employee-overview">
@@ -106,7 +120,13 @@ export default function Employees() {
               <td><div className="cell employee-profile"><Avatar name={employee.name} /><span><b>{employee.name}</b><small>Cashier account</small></span></div></td>
               <td><span className="employee-username">{accountFor(employee)?.username || "—"}</span></td>
               <td><span className="employee-role">{employee.role}</span></td>
-              <td><span className="employee-shift"><Icon n="clock" size={15} />{employee.shift || "Not assigned"}</span></td>
+              <td><select value={employee.shiftId || ""} onChange={async (event) => {
+                if (!await assignEmployeeShift(employee.id, event.target.value)) setError("Unable to assign this shift.");
+                else setError("");
+              }} aria-label={`Assign shift for ${employee.name}`}>
+                <option value="">Unassigned</option>
+                {shiftProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}{profile.username ? ` · ${profile.username}` : ""}</option>)}
+              </select></td>
               <td className="r"><b className="employee-limit">{money(employee.limit)}</b></td>
               <td className="r"><b>{summary.monthlySalary ? money(summary.monthlySalary) : "Not set"}</b></td>
               <td className="r">{money(summary.advances)}</td><td className="r">{money(summary.paid)}</td><td className="r"><b>{money(summary.remaining)}</b></td>
@@ -140,6 +160,17 @@ export default function Employees() {
         <label>New password<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></label>
         <label>Confirm new password<input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={8} /></label>
         {error && <div className="callout warn" role="alert">{error}</div>}
+      </Modal>}
+      {shiftManager && <Modal title="Manage shifts" onClose={() => setShiftManager(false)}
+        foot={<button className="btn" onClick={() => setShiftManager(false)}>Close</button>}>
+        <div className="callout">Create named shifts such as Morning, Evening or Night, with optional separate usernames for identification.</div>
+        <label>Shift name<input value={shiftName} onChange={(event) => setShiftName(event.target.value)} placeholder="e.g. Morning Shift" /></label>
+        <label>Shift username (optional)<input value={shiftUsername} onChange={(event) => setShiftUsername(event.target.value)} placeholder="e.g. morning" /></label>
+        <button className="btn primary" disabled={!shiftName.trim()} onClick={saveShift}>Create shift</button>
+        {payrollError && <div className="callout warn" role="alert">{payrollError}</div>}
+        <h3 style={{ marginTop: 18 }}>Configured shifts</h3>
+        {shiftProfiles.length ? <div>{shiftProfiles.map((profile) => <div className="line" key={profile.id}><span><b>{profile.name}</b>{profile.username ? ` · ${profile.username}` : ""}</span><span className="badge live">Active</span></div>)}</div>
+          : <p className="muted">No named shifts configured yet.</p>}
       </Modal>}
       {salaryEditor && <Modal title={`Monthly salary · ${salaryEditor.name}`} onClose={() => setSalaryEditor(null)}
         foot={<><button className="btn" onClick={() => setSalaryEditor(null)}>Cancel</button><button className="btn primary" disabled={!salaryAmount || !Number.isFinite(Number(salaryAmount)) || Number(salaryAmount) <= 0 || !validPayrollMonth(effectiveMonth)} onClick={saveSalary}>Save salary</button></>}>

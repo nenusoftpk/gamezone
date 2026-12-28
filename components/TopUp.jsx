@@ -38,7 +38,7 @@ export default function TopUp({ initial, onClose }) {
         <label>Active member<select value={customer.id} onChange={(e) => { setC(e.target.value); setError(""); }}>{members.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {money(entry.balance)}</option>)}</select></label>
         <label>Amount (Rs)<input type="number" min="1" value={amt} onChange={(e) => setAmt(e.target.value)} /></label>
         <div className="chips">{[500, 1000, 2000, 5000].map((a) => <button key={a} className={"chip" + (+amt === a ? " on" : "")} onClick={() => setAmt(a)}>{money(a)}</button>)}</div>
-        <label>Payment method<select value={m} onChange={(e) => setM(e.target.value)}>{["Cash", "Easypaisa", "JazzCash", "Bank transfer"].map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>Payment method<select value={m} onChange={(e) => setM(e.target.value)}>{["Cash", "Online payment gateway", "Easypaisa", "JazzCash", "Bank transfer"].map((x) => <option key={x}>{x}</option>)}</select></label>
         {digital && <label>Transaction reference<input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. EP-120045" /></label>}
       </> : <div className="callout warn">Only customers with an active membership can top up. Activate or renew a membership first.</div>}
       {error && <div className="callout warn" role="alert">{error}</div>}

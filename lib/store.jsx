@@ -24,7 +24,7 @@ export const customerCredentials = (phone) => {
   return { username: digits, password: digits.slice(-4) };
 };
 
-const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"];
+const BRANCH_DATA_KEYS = ["customers", "stations", "sessions", "ledger", "employees", "accounts", "equipment", "gamesLibrary", "packages", "cafeStock", "cafeOrders", "refunds", "shifts", "shiftProfiles", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"];
 const branchPayload = (data) => Object.fromEntries(BRANCH_DATA_KEYS.map((key) => [
   key,
   key === "accounts"
@@ -40,7 +40,7 @@ const initialBranchPayload = (data, account) => {
     && String(entry.tenantId) === String(account.tenantId));
   if (isLegacyBranch) return branchPayload(data);
   const fresh = branchPayload(seed());
-  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"]) {
+  for (const key of ["customers", "sessions", "ledger", "employees", "accounts", "cafeOrders", "refunds", "shifts", "shiftProfiles", "cashHandovers", "audit", "expenses", "customerCredits", "payroll"]) {
     fresh[key] = [];
   }
   fresh.stations = fresh.stations.slice(0, 1).map((station) => ({ ...station, active: null, powerDesired: false }));
@@ -127,6 +127,11 @@ const seed = () => {
     cafeOrders: [],
     refunds: REF0.map((r) => ({ id: r.id, customerId: ids[r.who] ?? null, amt: r.amt, why: r.why, by: r.by, st: r.st, t: r.t })),
     shifts: [{ id: 1, by: "Zain Abbas", t: t - 14 * 3600000, expected: 5400, counted: 5400 }, { id: 2, by: "Hina Qureshi", t: t - 26 * 3600000, expected: 4200, counted: 4150 }],
+    shiftProfiles: [
+      { id: "shift-morning", name: "Morning", username: "morning", on: true },
+      { id: "shift-evening", name: "Evening", username: "evening", on: true },
+      { id: "shift-night", name: "Night", username: "night", on: true },
+    ],
     audit: AUDIT.map(([a, u, d, at]) => [a, u, d, at]),
     payroll: [],
     plans: { Basic: { price: 8000, stations: 8, employees: 5 }, Pro: { price: 15000, stations: 30, employees: 20 } },
@@ -176,6 +181,7 @@ const hydrate = (stored) => {
   if (!d.expenses) d.expenses = [];
   if (!d.customerCredits) d.customerCredits = [];
   if (!Array.isArray(d.payroll)) d.payroll = [];
+  if (!Array.isArray(d.shiftProfiles)) d.shiftProfiles = [];
   if (!Array.isArray(d.cashHandovers)) d.cashHandovers = [];
   if (!d.equipment) d.equipment = EQUIP0.map((item) => ({ ...item }));
   if (!d.gamesLibrary) d.gamesLibrary = GAMES_LIB.map((game) => ({ ...game }));
@@ -187,6 +193,9 @@ const hydrate = (stored) => {
     if (!session.payments) session.payments = [];
     if (!session.billingMode) session.billingMode = "wallet";
     if (!session.rateUnit) session.rateUnit = "minute";
+  });
+  d.customers.forEach((customer) => {
+    if (!Array.isArray(customer.membershipPlans)) customer.membershipPlans = [];
   });
   d.stations.forEach((station) => {
     const rates = stationRates(station);
@@ -213,6 +222,9 @@ const hydrate = (stored) => {
     firstEmployeeAccount.password = "emp123";
   }
   if (!d.employees) d.employees = EMP.map((employee) => ({ ...employee, tenantId: d.tenants?.[0]?.id }));
+  d.employees.forEach((employee) => {
+    if (!employee.shiftName) employee.shiftName = employee.shift && employee.shift !== "Unassigned" ? employee.shift : "Unassigned";
+  });
   const employeeNames = new Set([
     ...d.accounts.filter((account) => account.role === "employee").map((account) => account.name),
     ...d.employees.map((employee) => employee.name),
@@ -1004,7 +1016,7 @@ export function StoreProvider({ children }) {
       return true;
     },
     topUp: (customerId, amount, method, ref) => runBranchCommand("wallet.topup", { customerId, amount, method, ref }),
-    sellPackage: (customerId, pkg, method) => runBranchCommand("package.sell", { customerId, packageId: pkg.id, method }),
+    sellPackage: (customerId, pkg, method, ref = "") => runBranchCommand("package.sell", { customerId, packageId: pkg.id, method, ref }),
     createPackage: (form) => runBranchCommand("package.create", form),
     updatePackage: (packageId, patch) => runBranchCommand("package.update", { packageId, patch }),
     togglePackage: (packageId) => runBranchCommand("package.toggle", { packageId }),
@@ -1027,16 +1039,18 @@ export function StoreProvider({ children }) {
     move: (fromStationId, toStationId) => runBranchCommand("session.move", { fromStationId, toStationId }),
     editActiveCustomer: (stationId, customerId) => runBranchCommand("session.customer.update", { stationId, customerId }),
     end: (stationId) => runBranchCommand("session.end", { stationId }),
-    checkoutSession: (sessionId, method, ref, deferToCredit = false, walletAmount, paymentAmount) => runBranchCommand("session.checkout", { sessionId, method, ref, deferToCredit, walletAmount, paymentAmount }),
+    checkoutSession: (sessionId, method, ref, deferToCredit = false, walletAmount, paymentAmount, planAmount = 0) => runBranchCommand("session.checkout", { sessionId, method, ref, deferToCredit, walletAmount, paymentAmount, planAmount }),
     requestRefund: (customerId, amount, why) => runBranchCommand("refund.request", { customerId, amount, why }),
     decideRefund: (refundId, status) => runBranchCommand("refund.decide", { refundId, status }),
-    closeShift: (openingFloat, counted) => runBranchCommand("shift.close", { openingFloat, counted }),
+    closeShift: (openingFloat, counted, shiftName = "") => runBranchCommand("shift.close", { openingFloat, counted, shiftName }),
     handoverCash: (entryIds) => runBranchCommand("cash.handover", { entryIds }),
     addStation: (name, room, model, rates) => runBranchCommand("station.create", { name, room, model, rates }),
     setStation: (stationId, patch) => runBranchCommand("station.update", { stationId, patch }),
     setStationPower: (stationId, on) => runBranchCommand("station.power", { stationId, on }),
     deleteStation: (stationId) => runBranchCommand("station.delete", { stationId }),
     createEmployee: (form) => runBranchCommand("employee.create", form),
+    createShift: (name, username) => runBranchCommand("shift.profile.create", { name, username }),
+    assignEmployeeShift: (employeeId, shiftId) => runBranchCommand("employee.shift.assign", { employeeId, shiftId }),
     setEmployeeSalary: (employeeId, amount, effectiveMonth) => runBranchCommand("employee.salary.set", { employeeId, amount, effectiveMonth }),
     recordSalaryAdvance: (employeeId, amount, month, method, ref, note) => runBranchCommand("payroll.advance.create", { employeeId, amount, month, method, ref, note }),
     payEmployeeSalary: (employeeId, amount, month, method, ref, note) => runBranchCommand("payroll.salary.pay", { employeeId, amount, month, method, ref, note }),

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useStore, money, dateStr, timeStr } from "@/lib/store";
 import { Icon, Modal, PageHead } from "@/components/ui";
 import Receipt from "@/components/Receipt";
+import { planBalance } from "@/lib/membership-plans";
 
 export default function CheckoutBills() {
   const { db, checkoutSession, say } = useStore();
@@ -11,6 +12,7 @@ export default function CheckoutBills() {
   const [method, setMethod] = useState("Cash");
   const [reference, setReference] = useState("");
   const [walletAmount, setWalletAmount] = useState("0");
+  const [planAmount, setPlanAmount] = useState("0");
   const [paymentAmount, setPaymentAmount] = useState("0");
   const [receipt, setReceipt] = useState(null);
   if (!db) return null;
@@ -23,16 +25,26 @@ export default function CheckoutBills() {
   const parsedWalletAmount = walletAmount.trim() ? Number(walletAmount) : Number.NaN;
   const walletApplied = Number.isFinite(parsedWalletAmount) ? parsedWalletAmount : 0;
   const remainingAfterWallet = selectedBill ? Math.max(0, selectedBill.due - walletApplied) : 0;
+  const maxPlanAmount = customer ? planBalance(customer) : 0;
+  const parsedPlanAmount = planAmount.trim() ? Number(planAmount) : Number.NaN;
+  const planApplied = Number.isFinite(parsedPlanAmount) ? parsedPlanAmount : 0;
+  const remainingAfterPlan = Math.max(0, remainingAfterWallet - planApplied);
   const parsedPaymentAmount = paymentAmount.trim() ? Number(paymentAmount) : Number.NaN;
-  const toCollect = method === "Customer credit" ? remainingAfterWallet : Number.isFinite(parsedPaymentAmount) ? parsedPaymentAmount : 0;
-  const remainingDue = selectedBill ? Math.max(0, selectedBill.due - walletApplied - toCollect) : 0;
+  const toCollect = method === "Membership plan"
+    ? 0
+    : method === "Customer credit"
+      ? remainingAfterPlan
+      : Number.isFinite(parsedPaymentAmount) ? parsedPaymentAmount : 0;
+  const remainingDue = selectedBill ? Math.max(0, selectedBill.due - walletApplied - planApplied - toCollect) : 0;
   const validWalletAmount = Number.isFinite(parsedWalletAmount) && walletApplied >= 0 && walletApplied <= maxWalletAmount;
-  const validPaymentAmount = method === "Customer credit" || (Number.isFinite(parsedPaymentAmount) && toCollect >= 0 && toCollect <= remainingAfterWallet);
+  const validPlanAmount = Number.isFinite(parsedPlanAmount) && planApplied >= 0 && planApplied <= maxPlanAmount && planApplied <= remainingAfterWallet;
+  const validPaymentAmount = method === "Customer credit" || method === "Membership plan"
+    || (Number.isFinite(parsedPaymentAmount) && toCollect >= 0 && toCollect <= remainingAfterPlan);
 
   const completeCheckout = async () => {
-    if (!selectedBill || !validWalletAmount || !validPaymentAmount || walletApplied + toCollect <= 0) return;
+    if (!selectedBill || !validWalletAmount || !validPlanAmount || !validPaymentAmount || walletApplied + planApplied + toCollect <= 0) return;
     const deferred = toCollect > 0 && method === "Customer credit";
-    const result = await checkoutSession(selectedBill.id, method, reference, deferred, walletApplied, toCollect);
+    const result = await checkoutSession(selectedBill.id, method, reference, deferred, walletApplied, toCollect, planApplied);
     if (!result) {
       say("Unable to complete checkout");
       return;
@@ -42,8 +54,8 @@ export default function CheckoutBills() {
       t: Date.now(),
       name: customer?.name || "Walk-in",
       what: result.queued ? "Pending session checkout" : deferred ? "Customer loan" : "Session checkout",
-      detail: `${selectedBill.station} · ${selectedBill.game} · Wallet ${money(result.wallet)} · ${deferred ? `Loan recorded ${money(result.collected)}` : `Collected ${money(result.collected)}`}`,
-      method: deferred ? "Customer credit" : toCollect ? method : "Wallet",
+      detail: `${selectedBill.station} · ${selectedBill.game} · Wallet ${money(result.wallet)} · Plan ${money(result.plan || 0)} · ${deferred ? `Loan recorded ${money(result.collected)}` : `Collected ${money(result.collected)}`}`,
+      method: deferred ? "Customer credit" : toCollect ? method : planApplied ? "Membership plan" : "Wallet",
       ref: toCollect && !deferred ? reference.trim() : "",
       balance: Math.max(0, (customer?.balance || 0) - result.wallet),
       by: db.user.name,
@@ -88,6 +100,7 @@ export default function CheckoutBills() {
                 setCheckoutId(bill.id);
                 setMethod("Cash");
                 setReference("");
+                setPlanAmount("0");
                 const balance = billCustomer ? Math.max(0, Number(billCustomer.balance) || 0) : 0;
                 const wallet = Math.min(balance, bill.due);
                 setWalletAmount(String(wallet));
@@ -104,8 +117,8 @@ export default function CheckoutBills() {
       </section>
 
       {selectedBill && <Modal title="Checkout bill" onClose={() => setCheckoutId(null)}
-        foot={<><button className="btn" onClick={() => setCheckoutId(null)}>Cancel</button><button className="btn primary" disabled={selectedBill.due <= 0 || !validWalletAmount || !validPaymentAmount || walletApplied + toCollect <= 0 || (toCollect > 0 && method !== "Cash" && method !== "Customer credit" && !reference.trim())} onClick={completeCheckout}>
-          {method === "Customer credit" ? `Convert ${money(toCollect)} to loan` : toCollect > 0 ? `Collect ${money(toCollect)}` : "Apply wallet"}
+        foot={<><button className="btn" onClick={() => setCheckoutId(null)}>Cancel</button><button className="btn primary" disabled={selectedBill.due <= 0 || !validWalletAmount || !validPlanAmount || !validPaymentAmount || walletApplied + planApplied + toCollect <= 0 || (toCollect > 0 && method !== "Cash" && method !== "Customer credit" && !reference.trim())} onClick={completeCheckout}>
+          {method === "Customer credit" ? `Convert ${money(toCollect)} to loan` : method === "Membership plan" ? `Use plan ${money(planApplied)}` : toCollect > 0 ? `Collect ${money(toCollect)}` : "Apply wallet"}
         </button></>}>
         <div className="receipt">
           <div><span>Customer</span><b>{customer?.name || "Walk-in"}</b></div>
@@ -113,18 +126,38 @@ export default function CheckoutBills() {
           <div><span>Play bill</span><b>{money(selectedBill.amount)}</b></div>
           <div><span>Previously paid</span><b>{money(selectedBill.paid || 0)}</b></div>
           {customer && <label>Apply from wallet (up to {money(maxWalletAmount)})<input type="number" min="0" max={maxWalletAmount} step="any" value={walletAmount} onChange={(event) => setWalletAmount(event.target.value)} /></label>}
+          {customer && maxPlanAmount > 0 && <label>Apply from membership plan (up to {money(Math.min(maxPlanAmount, remainingAfterWallet))})<input type="number" min="0" max={Math.min(maxPlanAmount, remainingAfterWallet)} step="any" value={planAmount} onChange={(event) => {
+            const nextPlan = event.target.value;
+            setPlanAmount(nextPlan);
+            if (method !== "Customer credit" && method !== "Membership plan") {
+              const parsed = nextPlan.trim() ? Number(nextPlan) : 0;
+              setPaymentAmount(String(Math.max(0, remainingAfterWallet - (Number.isFinite(parsed) ? parsed : 0))));
+            }
+          }} /></label>}
           <div><span>Wallet applied now</span><b>{money(validWalletAmount ? walletApplied : 0)}</b></div>
+          <div><span>Membership plan applied</span><b>{money(validPlanAmount ? planApplied : 0)}</b></div>
           <div><span>{method === "Customer credit" ? "Add to customer loan" : "Collect now"}</span><b>{money(validPaymentAmount ? toCollect : 0)}</b></div>
           <div className="total"><span>Remaining bill due</span><b>{money(remainingDue)}</b></div>
         </div>
         {remainingAfterWallet > 0 && <>
-          <label>Payment method<select value={method} onChange={(event) => setMethod(event.target.value)}>
-            {["Cash", "Easypaisa", "JazzCash", "Bank transfer"].map((item) => <option key={item}>{item}</option>)}
+          <label>Payment method<select value={method} onChange={(event) => {
+            const nextMethod = event.target.value;
+            setMethod(nextMethod);
+            if (nextMethod === "Membership plan") {
+              const plan = Math.min(maxPlanAmount, Math.max(0, remainingAfterWallet));
+              setPlanAmount(String(plan));
+              setPaymentAmount("0");
+            } else if (nextMethod === "Customer credit") {
+              setPaymentAmount("0");
+            }
+          }}>
+            {["Cash", "Online payment gateway", "Easypaisa", "JazzCash", "Bank transfer"].map((item) => <option key={item}>{item}</option>)}
+            {maxPlanAmount > 0 && <option value="Membership plan">Membership plan / package balance</option>}
             <option value="Customer credit">Convert to customer loan</option>
           </select></label>
-          {method !== "Customer credit" && <>
-            <label>Amount received now<input type="number" min="0" max={remainingAfterWallet} step="any" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} /></label>
-            {toCollect > 0 && method !== "Cash" && <label>Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Enter transaction reference" /></label>}
+          {method !== "Customer credit" && method !== "Membership plan" && <>
+            <label>Amount received now<input type="number" min="0" max={remainingAfterPlan} step="any" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} /></label>
+            {toCollect > 0 && method !== "Cash" && <label>Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Enter transaction/reference ID" /></label>}
           </>}
           {method === "Customer credit" && <div className="callout warn">The remaining amount will be added to this customer’s loan balance.</div>}
         </>}
